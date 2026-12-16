@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileArchive,
   FileCode2,
   Loader2,
@@ -20,7 +21,12 @@ import {
   shortenHash,
   type ReleaseArtifact,
 } from '../utils/releaseUtils';
-import { downloadVerifiedArtifact, type DownloadProgressState } from '../utils/verifiedDownload';
+import { GITHUB_RELEASES_PAGE_URL } from '../utils/githubReleases';
+import {
+  downloadVerifiedArtifact,
+  isExternalDownloadUrl,
+  type DownloadProgressState,
+} from '../utils/verifiedDownload';
 
 interface ArtifactSelectorProps {
   artifacts: ReleaseArtifact[];
@@ -105,9 +111,20 @@ export function ArtifactSelector({
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800 pb-5">
         <div>
-          <h2 id="download-heading" className="text-lg font-semibold text-white">
-            최신 빌드 다운로드
-          </h2>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 id="download-heading" className="text-lg font-semibold text-white">
+              최신 빌드 다운로드
+            </h2>
+            <a
+              href={GITHUB_RELEASES_PAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
+            >
+              <span>GitHub Releases</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          </div>
           <p className="mt-1 text-xs sm:text-sm text-zinc-400 tabular-nums">
             빌드 {version} · {targetTriple} · {formatBuildDate(builtAt)}
           </p>
@@ -212,35 +229,41 @@ export function ArtifactSelector({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 rounded-lg bg-zinc-950/80 px-3.5 py-2.5 min-w-0">
-            <div className="min-w-0 flex-1">
-              <span className="block text-[11px] text-zinc-500">SHA-256 (저장 전 자동 검증)</span>
-              <code
-                title={selected.sha256}
-                className="block truncate text-xs text-zinc-300 font-mono tabular-nums"
-              >
-                {shortenHash(selected.sha256, 12, 8)}
-              </code>
-            </div>
+          {selected.sha256 && (
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-zinc-950/80 px-3.5 py-2.5 min-w-0">
+              <div className="min-w-0 flex-1">
+                <span className="block text-[11px] text-zinc-500">
+                  {isExternalDownloadUrl(selected.url)
+                    ? 'SHA-256 체크섬 (GitHub Releases)'
+                    : 'SHA-256 (저장 전 자동 검증)'}
+                </span>
+                <code
+                  title={selected.sha256}
+                  className="block truncate text-xs text-zinc-300 font-mono tabular-nums"
+                >
+                  {shortenHash(selected.sha256, 12, 8)}
+                </code>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => void handleCopyHash()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              {copiedId === selected.id ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-                  <span>복사됨</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-                  <span>복사</span>
-                </>
-              )}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyHash()}
+                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {copiedId === selected.id ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
+                    <span>복사됨</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                    <span>복사</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </section>

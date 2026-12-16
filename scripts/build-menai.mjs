@@ -7,6 +7,9 @@ import {
   MIB,
   computeLowMemCargoEnv,
   formatMiB,
+  getPythonCandidates,
+  mergeChildEnv,
+  needsShellForCommand,
   parseMemInfo,
   shouldPruneXwinRelPath,
 } from './buildBudget.mjs';
@@ -180,14 +183,27 @@ function runPruneCacheStage(cleanTarget = false) {
   }
 }
 
+function getChildExtraDirs() {
+  return [
+    path.join(MENAI_DIR, 'node_modules', '.bin'),
+    path.join(os.homedir(), '.cargo', 'bin'),
+  ];
+}
+
+function buildChildEnv(extraEnv = {}) {
+  return mergeChildEnv({
+    baseEnv: process.env,
+    extraDirs: getChildExtraDirs(),
+    extraEnv,
+    platform: process.platform,
+  });
+}
+
 function hasBinary(cmd) {
   try {
     execFileSync(IS_WINDOWS_HOST ? 'where' : 'which', [cmd], {
       stdio: 'ignore',
-      env: {
-        ...process.env,
-        PATH: `${path.join(MENAI_DIR, 'node_modules', '.bin')}:/root/.cargo/bin:${process.env.PATH ?? ''}`,
-      },
+      env: buildChildEnv(),
     });
     return true;
   } catch {
@@ -367,12 +383,49 @@ function runCommand(cmd, args, cwd, extraEnv = {}) {
   execFileSync(cmd, args, {
     cwd,
     stdio: 'inherit',
-    env: {
-      ...process.env,
-      PATH: `${path.join(MENAI_DIR, 'node_modules', '.bin')}:/root/.cargo/bin:${process.env.PATH ?? ''}`,
-      ...extraEnv,
-    },
+    shell: needsShellForCommand(cmd, process.platform),
+    env: buildChildEnv(extraEnv),
   });
+}
+
+let cachedPythonCmd = '';
+
+function resolvePythonCommand() {
+  if (cachedPythonCmd) return cachedPythonCmd;
+  const env = buildChildEnv();
+  for (const candidate of getPythonCandidates(process.platform)) {
+    try {
+      execFileSync(candidate, ['-c', 'import sys, zipfile'], {
+        stdio: 'ignore',
+        env,
+      });
+      cachedPythonCmd = candidate;
+      return candidate;
+    } catch {
+      // try next candidate
+    }
+  }
+  throw new Error(
+    `Python 3 with zipfile module not found (tried: ${getPythonCandidates(process.platform).join(', ')}).`
+  );
+}
+
+function runTypecheckCommand() {
+  const tscBin = path.join(MENAI_DIR, 'node_modules', 'typescript', 'bin', 'tsc');
+  if (fs.existsSync(tscBin)) {
+    runCommand(process.execPath, [tscBin, '--noEmit'], MENAI_DIR);
+    return;
+  }
+  runCommand(IS_WINDOWS_HOST ? 'npx.cmd' : 'npx', ['tsc', '--noEmit'], MENAI_DIR);
+}
+
+function runTauriCommand(tauriArgs, extraEnv = {}) {
+  const tauriBin = path.join(MENAI_DIR, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
+  if (fs.existsSync(tauriBin)) {
+    runCommand(process.execPath, [tauriBin, ...tauriArgs], MENAI_DIR, extraEnv);
+    return;
+  }
+  runCommand(IS_WINDOWS_HOST ? 'tauri.cmd' : 'tauri', tauriArgs, MENAI_DIR, extraEnv);
 }
 
 function verifyPeHeader(filePath, allowPe32 = false) {
@@ -481,6 +534,9 @@ function readExistingReleases(fallbackSemver) {
       }
       return entry.artifacts.some((artifact) => {
         if (!artifact?.fileName) return false;
+        if (typeof artifact.url === 'string' && /^https?:\/\//i.test(artifact.url)) {
+          return true;
+        }
         return fs.existsSync(path.join(DOWNLOADS_DIR, artifact.fileName));
       });
     });
@@ -501,7 +557,7 @@ with zipfile.ZipFile(zip_path, 'r') as zf:
     if 'Menai.exe' not in names:
         raise RuntimeError(f"Missing Menai.exe in {names}")
 `;
-  runCommand('python3', ['-c', pyCheckScript, zipPath], ROOT_DIR);
+  runCommand(resolvePythonCommand(), ['-c', pyCheckScript, zipPath], ROOT_DIR);
 }
 
 function runPortableStage(buildVersion, builtAt) {
@@ -513,10 +569,8 @@ function runPortableStage(buildVersion, builtAt) {
 
   // 1. Verify TypeScript & bundle Menai frontend in strict production mode
   const npmCmd = IS_WINDOWS_HOST ? 'npm.cmd' : 'npm';
-  const npxCmd = IS_WINDOWS_HOST ? 'npx.cmd' : 'npx';
-  const tauriCmd = IS_WINDOWS_HOST ? 'tauri.cmd' : 'tauri';
 
-  runCommand(npxCmd, ['tsc', '--noEmit'], MENAI_DIR);
+  runTypecheckCommand();
   runCommand(npmCmd, ['run', 'build'], MENAI_DIR, { NODE_ENV: 'production' });
 
   ensureAvailableMemoryOrThrow(900, 'portable-rust-build');
@@ -536,7 +590,7 @@ function runPortableStage(buildVersion, builtAt) {
   ];
 
   // 2. Clean portable build (--no-bundle so bundler type patcher never touches Menai.exe)
-  runCommand(tauriCmd, tauriArgs, MENAI_DIR, {
+  runTauriCommand(tauriArgs, {
     MENAI_BUILD_VERSION: buildVersion,
     CARGO_TARGET_DIR,
     XWIN_SDK_VERSION,
@@ -590,7 +644,7 @@ with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED, compressle
     zf.writestr('README.txt', readme_text.encode('utf-8'))
 `;
   runCommand(
-    'python3',
+    resolvePythonCommand(),
     ['-c', pyZipScript, portableZipDest, portableExeDest, 'Menai.exe', readmeText],
     ROOT_DIR
   );
@@ -615,7 +669,6 @@ function runNsisStage(buildVersion) {
 
   ensureAvailableMemoryOrThrow(700, 'nsis-bundle');
   const { env: lowMemEnv } = getLowMemBuildPlan();
-  const tauriCmd = IS_WINDOWS_HOST ? 'tauri.cmd' : 'tauri';
   const nsisTauriArgs = [
     'build',
     ...(IS_WINDOWS_HOST ? [] : ['--runner', 'cargo-xwin']),
@@ -626,7 +679,7 @@ function runNsisStage(buildVersion) {
   ];
 
   // 3. Build NSIS installer using tauri.conf.json bundle.targets=["nsis"] without re-running frontend build
-  runCommand(tauriCmd, nsisTauriArgs, MENAI_DIR, {
+  runTauriCommand(nsisTauriArgs, {
     MENAI_BUILD_VERSION: buildVersion,
     CARGO_TARGET_DIR,
     XWIN_SDK_VERSION,
@@ -645,7 +698,14 @@ function runNsisStage(buildVersion) {
   verifyPeHeader(setupExeDest, true);
 }
 
-function runManifestStage(nextBuild, builtAt, releaseNotes, semver, tauriConf) {
+function buildArtifactUrl(fileName, buildVersion, githubRepo) {
+  if (githubRepo) {
+    return `https://github.com/${githubRepo}/releases/download/v${buildVersion}/${fileName}`;
+  }
+  return `/downloads/${fileName}`;
+}
+
+function runManifestStage(nextBuild, builtAt, releaseNotes, semver, tauriConf, githubRepo = '') {
   const { buildVersion } = nextBuild;
   const setupExeName = `Menai_${buildVersion}_setup.exe`;
   const portableZipName = `Menai_${buildVersion}_portable.zip`;
@@ -676,7 +736,7 @@ function runManifestStage(nextBuild, builtAt, releaseNotes, semver, tauriConf) {
         '연결 프로그램·시작 메뉴 등록과 탐색기 썸네일 배지 억제(TypeOverlay) 레지스트리가 한 번에 구성되어 실사용에 가장 편리합니다.',
       recommended: true,
       fileName: setupExeName,
-      url: `/downloads/${setupExeName}`,
+      url: buildArtifactUrl(setupExeName, buildVersion, githubRepo),
       sizeBytes: fs.statSync(setupExeDest).size,
       sha256: sha256File(setupExeDest),
       updatedAt: nowIso,
@@ -689,7 +749,7 @@ function runManifestStage(nextBuild, builtAt, releaseNotes, semver, tauriConf) {
       description: '설치 없이 압축 해제 후 바로 실행하는 무설치 패키지입니다.',
       recommended: false,
       fileName: portableZipName,
-      url: `/downloads/${portableZipName}`,
+      url: buildArtifactUrl(portableZipName, buildVersion, githubRepo),
       sizeBytes: fs.statSync(portableZipDest).size,
       sha256: sha256File(portableZipDest),
       updatedAt: nowIso,
@@ -703,7 +763,7 @@ function runManifestStage(nextBuild, builtAt, releaseNotes, semver, tauriConf) {
         '설치 프로그램 패치(--no-bundle) 없이 순수 컴파일하고 Windows PE 체크섬을 기록한 단일 실행 파일입니다.',
       recommended: false,
       fileName: portableExeName,
-      url: `/downloads/${portableExeName}`,
+      url: buildArtifactUrl(portableExeName, buildVersion, githubRepo),
       sizeBytes: fs.statSync(portableExeDest).size,
       sha256: sha256File(portableExeDest),
       updatedAt: nowIso,
@@ -818,6 +878,7 @@ function main() {
     }
   }
   const releaseNotes = readReleaseNotesFromArgsOrEnv();
+  const githubRepo = getArgValue('--github-repo=') || '';
 
   if (!IS_WINDOWS_HOST && (stage === 'all' || stage === 'portable' || stage === 'nsis')) {
     checkXwinSdkReady();
@@ -830,7 +891,7 @@ function main() {
     runNsisStage(buildVersion);
   }
   if (stage === 'all' || stage === 'manifest') {
-    runManifestStage(nextBuild, builtAt, releaseNotes, semver, tauriConf);
+    runManifestStage(nextBuild, builtAt, releaseNotes, semver, tauriConf, githubRepo);
     if (cleanTarget) {
       runPruneCacheStage(true);
     }

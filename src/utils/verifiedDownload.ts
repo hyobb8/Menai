@@ -7,10 +7,35 @@ export interface DownloadProgressState {
   message?: string;
 }
 
+export function isExternalDownloadUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
 export async function downloadVerifiedArtifact(
   artifact: ReleaseArtifact,
   onProgress?: (state: DownloadProgressState) => void
 ): Promise<void> {
+  // External hosts (e.g. GitHub Releases) redirect across domains where browser fetch() hits CORS.
+  if (isExternalDownloadUrl(artifact.url)) {
+    const link = document.createElement('a');
+    link.href = artifact.url;
+    link.download = artifact.fileName;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    onProgress?.({
+      status: 'done',
+      percent: 100,
+      artifactId: artifact.id,
+      message: `${artifact.fileName} GitHub Releases에서 다운로드를 시작했습니다.`,
+    });
+    return;
+  }
+
   onProgress?.({
     status: 'downloading',
     percent: 0,

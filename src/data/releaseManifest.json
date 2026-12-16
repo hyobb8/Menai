@@ -19,7 +19,7 @@
       "url": "/downloads/Menai_20261203-2_setup.exe",
       "sizeBytes": 3163197,
       "sha256": "d51e620946e9aa9e40faff64185af5ad503b5ffe0f5422fc9aa9498f32834029",
-      "updatedAt": "2026-12-03T13:03:04.756Z"
+      "updatedAt": "2026-12-16T03:08:22.739Z"
     },
     {
       "id": "portable-zip",
@@ -32,7 +32,7 @@
       "url": "/downloads/Menai_20261203-2_portable.zip",
       "sizeBytes": 3259037,
       "sha256": "afdecb3c591f0674990e75ce3ba921ceae2e60991ec5eee9d3f07ae564c8d441",
-      "updatedAt": "2026-12-03T13:03:04.756Z"
+      "updatedAt": "2026-12-16T03:08:22.739Z"
     },
     {
       "id": "portable",
@@ -45,7 +45,7 @@
       "url": "/downloads/Menai_20261203-2_portable.exe",
       "sizeBytes": 8076288,
       "sha256": "25860e298826d5ff832d9059dff27d9684dd6808769e6c3dcd31e9fbc3bb7fbb",
-      "updatedAt": "2026-12-03T13:03:04.756Z"
+      "updatedAt": "2026-12-16T03:08:22.739Z"
     }
   ],
   "releases": [
@@ -67,7 +67,7 @@
           "url": "/downloads/Menai_20261203-2_setup.exe",
           "sizeBytes": 3163197,
           "sha256": "d51e620946e9aa9e40faff64185af5ad503b5ffe0f5422fc9aa9498f32834029",
-          "updatedAt": "2026-12-03T13:03:04.756Z"
+          "updatedAt": "2026-12-16T03:08:22.739Z"
         },
         {
           "id": "portable-zip",
@@ -80,7 +80,7 @@
           "url": "/downloads/Menai_20261203-2_portable.zip",
           "sizeBytes": 3259037,
           "sha256": "afdecb3c591f0674990e75ce3ba921ceae2e60991ec5eee9d3f07ae564c8d441",
-          "updatedAt": "2026-12-03T13:03:04.756Z"
+          "updatedAt": "2026-12-16T03:08:22.739Z"
         },
         {
           "id": "portable",
@@ -93,247 +93,7 @@
           "url": "/downloads/Menai_20261203-2_portable.exe",
           "sizeBytes": 8076288,
           "sha256": "25860e298826d5ff832d9059dff27d9684dd6808769e6c3dcd31e9fbc3bb7fbb",
-          "updatedAt": "2026-12-03T13:03:04.756Z"
-        }
-      ]
-    },
-    {
-      "version": "20261203-1",
-      "buildVersion": "20261203-1",
-      "semver": "0.1.0",
-      "builtAt": "2026-12-03T10:13:49.125Z",
-      "notes": "전체 반복 시 단일 파일 재생 루프 수정 및 WebDAV·네트워크 마운트 연결 지연·끊김 시 응답 없음 먹통 현상 방지",
-      "artifacts": [
-        {
-          "id": "installer",
-          "kind": "installer",
-          "label": "Windows 설치 프로그램 (권장)",
-          "shortLabel": "Setup (.exe)",
-          "description": "연결 프로그램·시작 메뉴 등록과 탐색기 썸네일 배지 억제(TypeOverlay) 레지스트리가 한 번에 구성되어 실사용에 가장 편리합니다.",
-          "recommended": true,
-          "fileName": "Menai_20261203-1_setup.exe",
-          "url": "/downloads/Menai_20261203-1_setup.exe",
-          "sizeBytes": 3147432,
-          "sha256": "6902bd72104fd7666e3a1ee3cfe15dea3dae52fa4e72b76fafe855299a7a5ffe",
-          "updatedAt": "2026-12-03T10:21:33.208Z"
-        },
-        {
-          "id": "portable-zip",
-          "kind": "portable-zip",
-          "label": "포터블 ZIP 패키지",
-          "shortLabel": "Portable (.zip)",
-          "description": "설치 없이 압축 해제 후 바로 실행하는 무설치 패키지입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261203-1_portable.zip",
-          "url": "/downloads/Menai_20261203-1_portable.zip",
-          "sizeBytes": 3234031,
-          "sha256": "a807a0ed9d1148aa156665fef1c02628867bc6b9116a95095f40e7ca1fd3d465",
-          "updatedAt": "2026-12-03T10:21:33.208Z"
-        },
-        {
-          "id": "portable",
-          "kind": "portable",
-          "label": "포터블 단일 실행 파일 (.exe)",
-          "shortLabel": "Portable (.exe)",
-          "description": "설치 프로그램 패치(--no-bundle) 없이 순수 컴파일하고 Windows PE 체크섬을 기록한 단일 실행 파일입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261203-1_portable.exe",
-          "url": "/downloads/Menai_20261203-1_portable.exe",
-          "sizeBytes": 8019456,
-          "sha256": "43bf60d8b17e01a4caec5a8403669bfb40c47deb175671217abc84d40bd29919",
-          "updatedAt": "2026-12-03T10:21:33.208Z"
-        }
-      ]
-    },
-    {
-      "version": "20261202-1",
-      "buildVersion": "20261202-1",
-      "semver": "0.1.0",
-      "builtAt": "2026-12-02T13:01:18.464Z",
-      "notes": "WebDAV(RaiDrive) 로딩 지연·00:00 멈춤 자동 재시도, F5 현재 파일 기준 새로고침 및 반복 문구 개선",
-      "artifacts": [
-        {
-          "id": "installer",
-          "kind": "installer",
-          "label": "Windows 설치 프로그램 (권장)",
-          "shortLabel": "Setup (.exe)",
-          "description": "연결 프로그램·시작 메뉴 등록과 탐색기 썸네일 배지 억제(TypeOverlay) 레지스트리가 한 번에 구성되어 실사용에 가장 편리합니다.",
-          "recommended": true,
-          "fileName": "Menai_20261202-1_setup.exe",
-          "url": "/downloads/Menai_20261202-1_setup.exe",
-          "sizeBytes": 3118840,
-          "sha256": "16d110e8337a899c0e6fdefdbd099aa790215982d8ded0883a65ddf673173b4a",
-          "updatedAt": "2026-12-02T13:01:18.627Z"
-        },
-        {
-          "id": "portable-zip",
-          "kind": "portable-zip",
-          "label": "포터블 ZIP 패키지",
-          "shortLabel": "Portable (.zip)",
-          "description": "설치 없이 압축 해제 후 바로 실행하는 무설치 패키지입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261202-1_portable.zip",
-          "url": "/downloads/Menai_20261202-1_portable.zip",
-          "sizeBytes": 3199011,
-          "sha256": "4c1b6d06bdb5a0761704eb8ad6b1b68d21dea48b6b9f9172717ceeca8fc1693f",
-          "updatedAt": "2026-12-02T13:01:18.627Z"
-        },
-        {
-          "id": "portable",
-          "kind": "portable",
-          "label": "포터블 단일 실행 파일 (.exe)",
-          "shortLabel": "Portable (.exe)",
-          "description": "설치 프로그램 패치(--no-bundle) 없이 순수 컴파일하고 Windows PE 체크섬을 기록한 단일 실행 파일입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261202-1_portable.exe",
-          "url": "/downloads/Menai_20261202-1_portable.exe",
-          "sizeBytes": 7896576,
-          "sha256": "e70b10c1e5610eb5a182cc53aaec8e16d8a66aa0c92bc3765b424b660748033e",
-          "updatedAt": "2026-12-02T13:01:18.627Z"
-        }
-      ]
-    },
-    {
-      "version": "20261129-1",
-      "buildVersion": "20261129-1",
-      "semver": "0.1.0",
-      "builtAt": "2026-11-28T17:35:04.547Z",
-      "notes": "동영상 재생 위치 조절바 마우스 호버 프레임 미리보기(시간 구간 캐시·디바운스 적용) 추가",
-      "artifacts": [
-        {
-          "id": "installer",
-          "kind": "installer",
-          "label": "Windows 설치 프로그램 (권장)",
-          "shortLabel": "Setup (.exe)",
-          "description": "연결 프로그램·시작 메뉴 등록과 탐색기 썸네일 배지 억제(TypeOverlay) 레지스트리가 한 번에 구성되어 실사용에 가장 편리합니다.",
-          "recommended": true,
-          "fileName": "Menai_20261129-1_setup.exe",
-          "url": "/downloads/Menai_20261129-1_setup.exe",
-          "sizeBytes": 3118919,
-          "sha256": "eb805b08adc03a6bf1a356a30cdc50f739335c8907b803173e148d4a1f3c4d45",
-          "updatedAt": "2026-11-28T17:40:00.010Z"
-        },
-        {
-          "id": "portable-zip",
-          "kind": "portable-zip",
-          "label": "포터블 ZIP 패키지",
-          "shortLabel": "Portable (.zip)",
-          "description": "설치 없이 압축 해제 후 바로 실행하는 무설치 패키지입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261129-1_portable.zip",
-          "url": "/downloads/Menai_20261129-1_portable.zip",
-          "sizeBytes": 3197013,
-          "sha256": "760a3dfa6d2d49edf270bc32cedd5fdbcdfd1f9c1ff48e2af7b0119a1d41ec17",
-          "updatedAt": "2026-11-28T17:40:00.010Z"
-        },
-        {
-          "id": "portable",
-          "kind": "portable",
-          "label": "포터블 단일 실행 파일 (.exe)",
-          "shortLabel": "Portable (.exe)",
-          "description": "설치 프로그램 패치(--no-bundle) 없이 순수 컴파일하고 Windows PE 체크섬을 기록한 단일 실행 파일입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261129-1_portable.exe",
-          "url": "/downloads/Menai_20261129-1_portable.exe",
-          "sizeBytes": 7894016,
-          "sha256": "60b5a45faa395be862fee559ebe8c791ecdc26cd67f7c1915167712102269803",
-          "updatedAt": "2026-11-28T17:40:00.010Z"
-        }
-      ]
-    },
-    {
-      "version": "20261125-2",
-      "buildVersion": "20261125-2",
-      "semver": "0.1.0",
-      "builtAt": "2026-11-25T14:55:24.667Z",
-      "notes": "첫 파일 미로드(StrictMode 개발 번들/언마운트 정리 충돌) 및 영구 삭제 토스트 미사라짐 버그 수정",
-      "artifacts": [
-        {
-          "id": "installer",
-          "kind": "installer",
-          "label": "Windows 설치 프로그램 (권장)",
-          "shortLabel": "Setup (.exe)",
-          "description": "연결 프로그램·시작 메뉴 등록과 탐색기 썸네일 배지 억제(TypeOverlay) 레지스트리가 한 번에 구성되어 실사용에 가장 편리합니다.",
-          "recommended": true,
-          "fileName": "Menai_20261125-2_setup.exe",
-          "url": "/downloads/Menai_20261125-2_setup.exe",
-          "sizeBytes": 2618867,
-          "sha256": "63843c37058ac28a3fe36bce1cf30746816c47d04330665f8e412421e3acb045",
-          "updatedAt": "2026-11-25T14:59:44.716Z"
-        },
-        {
-          "id": "portable-zip",
-          "kind": "portable-zip",
-          "label": "포터블 ZIP 패키지",
-          "shortLabel": "Portable (.zip)",
-          "description": "설치 없이 압축 해제 후 바로 실행하는 무설치 패키지입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261125-2_portable.zip",
-          "url": "/downloads/Menai_20261125-2_portable.zip",
-          "sizeBytes": 3174539,
-          "sha256": "7d97de1f68e0f04cfbb3e76bf4872ff5bb38ed40bad5fcdc8316da9532f82cad",
-          "updatedAt": "2026-11-25T14:59:44.716Z"
-        },
-        {
-          "id": "portable",
-          "kind": "portable",
-          "label": "포터블 단일 실행 파일 (.exe)",
-          "shortLabel": "Portable (.exe)",
-          "description": "설치 프로그램 패치(--no-bundle) 없이 순수 컴파일하고 Windows PE 체크섬을 기록한 단일 실행 파일입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261125-2_portable.exe",
-          "url": "/downloads/Menai_20261125-2_portable.exe",
-          "sizeBytes": 7883776,
-          "sha256": "b9ad1079115997768b6538ab249f5b2b7112b2a9db57e85f96c67322c97a238f",
-          "updatedAt": "2026-11-25T14:59:44.716Z"
-        }
-      ]
-    },
-    {
-      "version": "20261121-1",
-      "buildVersion": "20261121-1",
-      "semver": "0.1.0",
-      "builtAt": "2026-11-20T15:45:07.225Z",
-      "notes": "자막·LRC 가사·GIF 프레임 제어, 회전/반전 원본 저장 및 복사 메뉴 개선",
-      "artifacts": [
-        {
-          "id": "portable-zip",
-          "kind": "portable-zip",
-          "label": "포터블 ZIP 패키지 (권장)",
-          "shortLabel": "Portable ZIP",
-          "description": "압축 해제 후 바로 실행하는 무설치 패키지입니다. 직접 .exe를 받을 때 발생할 수 있는 브라우저 보안 잠금이나 파일 손상 오탐을 방지합니다.",
-          "recommended": true,
-          "fileName": "Menai_20261121-1_portable.zip",
-          "url": "/downloads/Menai_20261121-1_portable.zip",
-          "sizeBytes": 3221722,
-          "sha256": "138581d3ac11e9c94c72517120725e02b2af38180566fe635e38e92990af0e03",
-          "updatedAt": "2026-11-20T15:47:40.243Z"
-        },
-        {
-          "id": "portable",
-          "kind": "portable",
-          "label": "포터블 단일 실행 파일 (.exe)",
-          "shortLabel": "Portable EXE",
-          "description": "설치 프로그램 패치(--no-bundle) 없이 순수 컴파일하고 Windows PE 체크섬을 기록한 단일 실행 파일입니다.",
-          "recommended": false,
-          "fileName": "Menai_20261121-1_portable.exe",
-          "url": "/downloads/Menai_20261121-1_portable.exe",
-          "sizeBytes": 7918592,
-          "sha256": "737b92e66b9e3a42146ea5fd34e8ea3b9afc1b19479ec9773207c9f441fbd176",
-          "updatedAt": "2026-11-20T15:47:40.243Z"
-        },
-        {
-          "id": "installer",
-          "kind": "installer",
-          "label": "Windows 설치 프로그램 (NSIS)",
-          "shortLabel": "Installer EXE",
-          "description": "시작 메뉴 등록과 파일 연결을 구성하며, 탐색기 썸네일에 앱 아이콘 배지가 겹쳐 표시되지 않도록 레지스트리(TypeOverlay)를 함께 설정합니다.",
-          "recommended": false,
-          "fileName": "Menai_20261121-1_setup.exe",
-          "url": "/downloads/Menai_20261121-1_setup.exe",
-          "sizeBytes": 2666903,
-          "sha256": "5b74a8bc0ef1c88fa468de1e9ab4426dcd7aa5767b7162a4dc23e1763906d7f5",
-          "updatedAt": "2026-11-20T15:47:40.243Z"
+          "updatedAt": "2026-12-16T03:08:22.739Z"
         }
       ]
     }

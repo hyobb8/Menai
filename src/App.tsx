@@ -4,7 +4,12 @@ import { Navbar } from './components/Navbar';
 import { ArtifactSelector } from './components/ArtifactSelector';
 import { VersionHistorySection } from './components/VersionHistorySection';
 import { FormatsAndShortcuts } from './components/FormatsAndShortcuts';
-import { getReleaseHistory, type ReleaseManifest } from './utils/releaseUtils';
+import {
+  fetchGitHubReleaseHistory,
+  GITHUB_RELEASES_PAGE_URL,
+  mergeReleaseHistories,
+} from './utils/githubReleases';
+import { getReleaseHistory, type ReleaseHistoryEntry, type ReleaseManifest } from './utils/releaseUtils';
 
 const WebPreviewShell = lazy(() =>
   import('./preview/WebPreviewShell').then((mod) => ({ default: mod.WebPreviewShell }))
@@ -19,7 +24,8 @@ function isPreviewUrlActive(): boolean {
 }
 
 export default function App() {
-  const releaseHistory = getReleaseHistory(releaseManifest);
+  const localHistory = getReleaseHistory(releaseManifest);
+  const [releaseHistory, setReleaseHistory] = useState<ReleaseHistoryEntry[]>(localHistory);
   const [showPreview, setShowPreview] = useState<boolean>(() => isPreviewUrlActive());
 
   useEffect(() => {
@@ -32,6 +38,16 @@ export default function App() {
       window.removeEventListener('popstate', syncFromUrl);
       window.removeEventListener('hashchange', syncFromUrl);
     };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchGitHubReleaseHistory(controller.signal).then((githubReleases) => {
+      if (githubReleases.length > 0) {
+        setReleaseHistory(mergeReleaseHistories(githubReleases, localHistory));
+      }
+    });
+    return () => controller.abort();
   }, []);
 
   const openPreview = useCallback(() => {
@@ -68,6 +84,11 @@ export default function App() {
     );
   }
 
+  const latestRelease = releaseHistory[0];
+  const activeVersion = latestRelease?.version ?? releaseManifest.version;
+  const activeBuiltAt = latestRelease?.builtAt ?? releaseManifest.builtAt;
+  const activeArtifacts = latestRelease?.artifacts ?? releaseManifest.artifacts;
+
   return (
     <div id="top" className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
       <Navbar onOpenPreview={openPreview} />
@@ -84,7 +105,7 @@ export default function App() {
             <div className="text-sm text-zinc-400">
               <span>Menai Desktop</span>
               <span aria-hidden="true"> · </span>
-              <span className="font-mono text-zinc-300">빌드 {releaseManifest.version}</span>
+              <span className="font-mono text-zinc-300">빌드 {activeVersion}</span>
               <span aria-hidden="true"> · </span>
               <span>Windows x64</span>
             </div>
@@ -96,15 +117,24 @@ export default function App() {
 
           <p className="text-sm sm:text-base leading-relaxed text-zinc-400 max-w-2xl">
             이미지·동영상·오디오 통합 데스크톱 뷰어입니다. 연결 프로그램 등록과 탐색기 썸네일 배지 억제까지 한 번에 적용되는{' '}
-            <code className="text-zinc-200 font-mono text-sm">Setup (.exe)</code> 설치를 권장하며, 모든 파일은 저장 전 SHA-256 무결성을 자동 검증합니다.
+            <code className="text-zinc-200 font-mono text-sm">Setup (.exe)</code> 설치를 권장하며, 새 빌드는{' '}
+            <a
+              href={GITHUB_RELEASES_PAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-400 hover:text-blue-300 underline-offset-2 hover:underline"
+            >
+              GitHub Releases
+            </a>
+            를 통해 배포됩니다.
           </p>
         </section>
 
         <ArtifactSelector
-          artifacts={releaseManifest.artifacts}
-          version={releaseManifest.version}
+          artifacts={activeArtifacts}
+          version={activeVersion}
           targetTriple={releaseManifest.targetTriple}
-          builtAt={releaseManifest.builtAt}
+          builtAt={activeBuiltAt}
         />
 
         <VersionHistorySection
@@ -118,7 +148,7 @@ export default function App() {
       <footer className="border-t border-zinc-800/80 py-6">
         <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 sm:px-6 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
           <div>
-            Menai Desktop · 빌드 {releaseManifest.version} · {releaseManifest.identifier}
+            Menai Desktop · 빌드 {activeVersion} · {releaseManifest.identifier}
           </div>
           <div>
             Windows SmartScreen 경고가 뜨면 &ldquo;추가 정보 → 실행&rdquo;으로 실행하세요.

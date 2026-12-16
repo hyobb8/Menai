@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, Check, Copy, Download, Loader2, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, Copy, Download, ExternalLink, Loader2, ShieldCheck } from 'lucide-react';
 import {
   ARTIFACT_KINDS_ORDER,
   findArtifactByKind,
@@ -9,6 +9,7 @@ import {
   type ReleaseArtifact,
   type ReleaseHistoryEntry,
 } from '../utils/releaseUtils';
+import { GITHUB_RELEASES_PAGE_URL } from '../utils/githubReleases';
 import { downloadVerifiedArtifact, type DownloadProgressState } from '../utils/verifiedDownload';
 
 interface VersionHistorySectionProps {
@@ -72,7 +73,17 @@ export function VersionHistorySection({ releases, targetTriple }: VersionHistory
             버전 기록
           </h2>
           <p className="mt-0.5 text-xs sm:text-sm text-zinc-400">
-            종류와 버전별로 이전 빌드를 보관합니다.
+            종류와 버전별로 빌드를 보관하며{' '}
+            <a
+              href={GITHUB_RELEASES_PAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 underline-offset-2 hover:underline"
+            >
+              <span>GitHub Releases</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+            와 자동 연동됩니다.
           </p>
         </div>
         <p className="text-xs font-mono text-zinc-500 tabular-nums shrink-0 whitespace-nowrap">
@@ -197,19 +208,21 @@ export function VersionHistorySection({ releases, targetTriple }: VersionHistory
                             )}
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyHash(key, artifact.sha256)}
-                            title={`SHA-256 복사: ${artifact.sha256}`}
-                            aria-label={`${artifact.fileName} SHA-256 복사`}
-                            className="inline-flex items-center justify-center rounded-md border border-zinc-800 bg-zinc-950/70 p-1.5 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                          >
-                            {isCopied ? (
-                              <Check className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                          </button>
+                          {artifact.sha256 && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyHash(key, artifact.sha256)}
+                              title={`SHA-256 복사: ${artifact.sha256}`}
+                              aria-label={`${artifact.fileName} SHA-256 복사`}
+                              className="inline-flex items-center justify-center rounded-md border border-zinc-800 bg-zinc-950/70 p-1.5 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            >
+                              {isCopied ? (
+                                <Check className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
                         </div>
                       </td>
                     );

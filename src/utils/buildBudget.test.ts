@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import {
   GIB,
   MIB,
+  buildChildPathEnv,
   computeLowMemCargoEnv,
+  getPythonCandidates,
+  mergeChildEnv,
+  needsShellForCommand,
   parseMemInfo,
   shouldPruneXwinRelPath,
 } from '../../scripts/buildBudget.mjs';
@@ -75,4 +79,45 @@ test('shouldPruneXwinRelPath removes dl/, non-x64 arches, pdbs, and WinRT while 
   assert.equal(shouldPruneXwinRelPath('sdk/include/um/Windows.h'), false);
   assert.equal(shouldPruneXwinRelPath('crt/lib/x86_64/libcmt.lib'), false);
   assert.equal(shouldPruneXwinRelPath('DONE'), false);
+});
+
+test('buildChildPathEnv and mergeChildEnv use platform delimiters and deduplicate Windows Path case-insensitively', () => {
+  const winPath = buildChildPathEnv({
+    extraDirs: ['C:\\repo\\menai-app\\node_modules\\.bin', 'C:\\Users\\runner\\.cargo\\bin'],
+    baseEnv: { Path: 'C:\\Windows\\System32' },
+    platform: 'win32',
+  });
+  assert.equal(
+    winPath,
+    'C:\\repo\\menai-app\\node_modules\\.bin;C:\\Users\\runner\\.cargo\\bin;C:\\Windows\\System32'
+  );
+
+  const merged = mergeChildEnv({
+    baseEnv: { Path: 'C:\\Windows\\System32', TEMP: 'C:\\Temp' },
+    extraDirs: ['C:\\bin'],
+    extraEnv: { NODE_ENV: 'production' },
+    platform: 'win32',
+  });
+  assert.equal('Path' in merged, false);
+  assert.equal(merged.PATH, 'C:\\bin;C:\\Windows\\System32');
+  assert.equal(merged.NODE_ENV, 'production');
+  assert.equal(merged.TEMP, 'C:\\Temp');
+
+  const linuxPath = buildChildPathEnv({
+    extraDirs: ['/app/node_modules/.bin', '/root/.cargo/bin'],
+    baseEnv: { PATH: '/usr/bin' },
+    platform: 'linux',
+  });
+  assert.equal(linuxPath, '/app/node_modules/.bin:/root/.cargo/bin:/usr/bin');
+});
+
+test('needsShellForCommand and getPythonCandidates handle Windows .cmd wrappers and python executable names', () => {
+  assert.equal(needsShellForCommand('npm.cmd', 'win32'), true);
+  assert.equal(needsShellForCommand('tauri.bat', 'win32'), true);
+  assert.equal(needsShellForCommand('C:\\Program Files\\nodejs\\node.exe', 'win32'), false);
+  assert.equal(needsShellForCommand('python', 'win32'), false);
+  assert.equal(needsShellForCommand('npm', 'linux'), false);
+
+  assert.deepEqual(getPythonCandidates('win32'), ['python', 'python3']);
+  assert.deepEqual(getPythonCandidates('linux'), ['python3', 'python']);
 });

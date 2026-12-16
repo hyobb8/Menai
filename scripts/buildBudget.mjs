@@ -93,3 +93,65 @@ export function shouldPruneXwinRelPath(relPath) {
 export function formatMiB(bytes) {
   return `${Math.round(bytes / MIB)} MiB`;
 }
+
+/**
+ * @param {{ extraDirs?: string[]; baseEnv?: Record<string, string | undefined>; platform?: NodeJS.Platform }} params
+ * @returns {string}
+ */
+export function buildChildPathEnv({
+  extraDirs = [],
+  baseEnv = process.env,
+  platform = process.platform,
+}) {
+  const sep = platform === 'win32' ? ';' : ':';
+  const existingPath = baseEnv.PATH ?? baseEnv.Path ?? baseEnv.path ?? '';
+  const prefixes = extraDirs
+    .map((dir) => String(dir || '').trim())
+    .filter(Boolean);
+  const parts = existingPath
+    ? [...prefixes, existingPath]
+    : prefixes;
+  return parts.join(sep);
+}
+
+/**
+ * @param {{ baseEnv?: Record<string, string | undefined>; extraDirs?: string[]; extraEnv?: Record<string, string | undefined>; platform?: NodeJS.Platform }} params
+ * @returns {Record<string, string | undefined>}
+ */
+export function mergeChildEnv({
+  baseEnv = process.env,
+  extraDirs = [],
+  extraEnv = {},
+  platform = process.platform,
+}) {
+  /** @type {Record<string, string | undefined>} */
+  const merged = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (key.toLowerCase() === 'path') continue;
+    merged[key] = value;
+  }
+  merged.PATH = buildChildPathEnv({ extraDirs, baseEnv, platform });
+  for (const [key, value] of Object.entries(extraEnv)) {
+    if (key.toLowerCase() === 'path') continue;
+    merged[key] = value;
+  }
+  return merged;
+}
+
+/**
+ * @param {string} cmd
+ * @param {NodeJS.Platform} [platform]
+ * @returns {boolean}
+ */
+export function needsShellForCommand(cmd, platform = process.platform) {
+  if (platform !== 'win32') return false;
+  return /\.(cmd|bat)$/i.test(String(cmd || '').trim());
+}
+
+/**
+ * @param {NodeJS.Platform} [platform]
+ * @returns {string[]}
+ */
+export function getPythonCandidates(platform = process.platform) {
+  return platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'];
+}

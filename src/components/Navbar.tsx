@@ -35,6 +35,14 @@ export function Navbar({ onOpenPreview }: NavbarProps) {
           >
             단축키 · 포맷
           </a>
+          <a
+            href="https://github.com/hyobb8/Menai/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-white transition-colors whitespace-nowrap shrink-0 hidden sm:inline"
+          >
+            GitHub 릴리즈
+          </a>
           {onOpenPreview && (
             <button
               type="button"

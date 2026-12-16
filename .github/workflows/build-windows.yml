@@ -25,10 +25,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -48,21 +48,112 @@ jobs:
         working-directory: menai-app
         run: npm ci
 
+      - name: Resolve next unique build version
+        id: resolve_version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if ($env:INPUT_VERSION -match '^\d{8}-\d+$') {
+            $ver = $env:INPUT_VERSION
+          } elseif ($env:EVENT_NAME -eq 'push' -and $env:REF_NAME -match '^v(\d{8}-\d+)$') {
+            $ver = $Matches[1]
+          } else {
+            $kst = [System.TimeZoneInfo]::FindSystemTimeZoneById('Korea Standard Time')
+            $today = [System.TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $kst).ToString('yyyyMMdd')
+            $maxCount = 0
+
+            if (Test-Path 'build-meta.json') {
+              try {
+                $meta = Get-Content 'build-meta.json' -Raw | ConvertFrom-Json
+                if ($meta.date -eq $today -and [int]$meta.count -gt $maxCount) {
+                  $maxCount = [int]$meta.count
+                }
+              } catch {}
+            }
+
+            try {
+              $rawReleases = gh release list --limit 50 --json tagName
+              if ($LASTEXITCODE -eq 0 -and $rawReleases) {
+                $existingTags = $rawReleases | ConvertFrom-Json
+                foreach ($rel in $existingTags) {
+                  if ($rel.tagName -match "^v$today-(\d+)$") {
+                    $n = [int]$Matches[1]
+                    if ($n -gt $maxCount) { $maxCount = $n }
+                  }
+                }
+              }
+            } catch {}
+            $global:LASTEXITCODE = 0
+
+            $ver = "$today-$($maxCount + 1)"
+          }
+          Write-Host "Resolved build version: $ver"
+          "version=$ver" >> $env:GITHUB_OUTPUT
+
       - name: Build Windows artifacts & update release manifest
         shell: pwsh
         env:
           MENAI_RELEASE_NOTES: ${{ github.event.inputs.notes || 'Windows x64 빌드 업데이트' }}
         run: |
-          $argsList = @('scripts/build-menai.mjs', '--stage=all')
-          if ('${{ github.event.inputs.version }}' -ne '') {
-            $argsList += '--version=${{ github.event.inputs.version }}'
-          }
-          node @argsList
+          node scripts/build-menai.mjs --stage=all "--version=${{ steps.resolve_version.outputs.version }}" "--github-repo=${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload built installers & manifest
-        uses: actions/upload-artifact@v4
+      - name: Generate GitHub Release notes with SHA-256 checksums
+        id: release_notes
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.resolve_version.outputs.version }}"
+          $manifest = Get-Content 'src/data/releaseManifest.json' -Raw | ConvertFrom-Json
+          $lines = @(
+            "## Menai Desktop $ver (Windows x64)",
+            "",
+            "$($manifest.notes)",
+            "",
+            "### 배포 파일 및 SHA-256 체크섬",
+            "| 파일 | 크기 | SHA-256 |",
+            "|---|---|---|"
+          )
+          foreach ($a in $manifest.artifacts) {
+            $mb = [Math]::Round($a.sizeBytes / 1MB, 2)
+            $lines += "| ``$($a.fileName)`` | $mb MB | ``$($a.sha256)`` |"
+          }
+          $lines += ""
+          $lines += "- Windows SmartScreen 경고가 뜨면 **추가 정보 → 실행**을 선택하세요."
+          Set-Content -Path 'release_notes.md' -Value ($lines -join "`n") -Encoding UTF8
+
+      - name: Publish to GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = "${{ steps.resolve_version.outputs.version }}"
+          $tag = "v$ver"
+          $files = @(
+            "public/downloads/Menai_${ver}_setup.exe",
+            "public/downloads/Menai_${ver}_portable.zip",
+            "public/downloads/Menai_${ver}_portable.exe"
+          )
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title "Menai $ver" --notes-file release_notes.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release upload $tag @files --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            $global:LASTEXITCODE = 0
+            gh release create $tag @files --target "${{ github.sha }}" --title "Menai $ver" --notes-file release_notes.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Upload built installers as workflow artifact (backup)
+        uses: actions/upload-artifact@v7
         with:
-          name: menai-windows-artifacts
+          name: menai-windows-${{ steps.resolve_version.outputs.version }}
           path: |
             public/downloads/Menai_*_setup.exe
             public/downloads/Menai_*_portable.zip
