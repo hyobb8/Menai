@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
+  <defs>
+    <linearGradient id="archGrad" x1="200" y1="132" x2="800" y2="868" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3BB9F7"/>
+      <stop offset="52%" stop-color="#139CE6"/>
+      <stop offset="100%" stop-color="#0B79BA"/>
+    </linearGradient>
+
+    <linearGradient id="coreGrad" x1="356" y1="356" x2="644" y2="644" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#58C9FA"/>
+      <stop offset="55%" stop-color="#139CE6"/>
+      <stop offset="100%" stop-color="#0D84C7"/>
+    </linearGradient>
+
+    <mask id="bottomCutout">
+      <rect width="1000" height="1000" fill="white"/>
+      <polygon points="500,500 0,1000 1000,1000" fill="black"/>
+    </mask>
+  </defs>
+
+  <path
+    fill="url(#archGrad)"
+    fill-rule="evenodd"
+    mask="url(#bottomCutout)"
+    d="
+      M 500 132
+      C 750 132, 868 250, 868 500
+      C 868 750, 750 868, 500 868
+      C 250 868, 132 750, 132 500
+      C 132 250, 250 132, 500 132
+      Z
+      M 500 282
+      C 350 282, 282 350, 282 500
+      C 282 650, 350 718, 500 718
+      C 650 718, 718 650, 718 500
+      C 718 350, 650 282, 500 282
+      Z
+    "
+  />
+
+  <path
+    fill="url(#coreGrad)"
+    d="
+      M 500 356
+      C 596 356, 644 404, 644 500
+      C 644 596, 596 644, 500 644
+      C 404 644, 356 596, 356 500
+      C 356 404, 404 356, 500 356
+      Z
+    "
+  />
+</svg>

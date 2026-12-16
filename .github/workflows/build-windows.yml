@@ -1,0 +1,72 @@
+name: Build Menai Windows Releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Release notes summary'
+        required: false
+        default: 'Windows x64 빌드 업데이트'
+      version:
+        description: 'Optional YYYYMMDD-N version override (blank = auto)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: menai-app/package-lock.json
+
+      - name: Setup Rust stable (Windows MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: menai-app/src-tauri
+
+      - name: Install Menai frontend dependencies
+        working-directory: menai-app
+        run: npm ci
+
+      - name: Build Windows artifacts & update release manifest
+        shell: pwsh
+        env:
+          MENAI_RELEASE_NOTES: ${{ github.event.inputs.notes || 'Windows x64 빌드 업데이트' }}
+        run: |
+          $argsList = @('scripts/build-menai.mjs', '--stage=all')
+          if ('${{ github.event.inputs.version }}' -ne '') {
+            $argsList += '--version=${{ github.event.inputs.version }}'
+          }
+          node @argsList
+
+      - name: Upload built installers & manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: menai-windows-artifacts
+          path: |
+            public/downloads/Menai_*_setup.exe
+            public/downloads/Menai_*_portable.zip
+            public/downloads/Menai_*_portable.exe
+            src/data/releaseManifest.json
+            build-meta.json
+          retention-days: 30

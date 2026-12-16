@@ -1,0 +1,46 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "types": ["vite/client"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": [
+        "./*"
+      ],
+      "@tauri-apps/api/core": [
+        "./src/preview/tauriShim/apiCore.ts"
+      ],
+      "@tauri-apps/api/path": [
+        "./src/preview/tauriShim/apiPath.ts"
+      ],
+      "@tauri-apps/api/webview": [
+        "./src/preview/tauriShim/apiWebview.ts"
+      ],
+      "@tauri-apps/api/window": [
+        "./src/preview/tauriShim/apiWindow.ts"
+      ],
+      "@tauri-apps/plugin-dialog": [
+        "./src/preview/tauriShim/pluginDialog.ts"
+      ],
+      "@tauri-apps/plugin-fs": [
+        "./src/preview/tauriShim/pluginFs.ts"
+      ]
+    },
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "exclude": ["dist", "menai-app", "reference"]
+}

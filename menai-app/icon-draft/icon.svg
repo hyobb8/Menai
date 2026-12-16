@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="tileBg" x1="512" y1="48" x2="512" y2="976" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C2029"/>
+      <stop offset="100%" stop-color="#0E1015"/>
+    </linearGradient>
+
+    <linearGradient id="tileRim" x1="512" y1="48" x2="512" y2="976" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+
+    <radialGradient id="ambientGlow" cx="512" cy="512" r="370" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#139CE6" stop-opacity="0.18"/>
+      <stop offset="65%" stop-color="#139CE6" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#139CE6" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="archGrad" x1="250" y1="195" x2="774" y2="795" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3BB9F7"/>
+      <stop offset="52%" stop-color="#139CE6"/>
+      <stop offset="100%" stop-color="#0B79BA"/>
+    </linearGradient>
+
+    <linearGradient id="coreGrad" x1="388" y1="412" x2="636" y2="660" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#58C9FA"/>
+      <stop offset="55%" stop-color="#139CE6"/>
+      <stop offset="100%" stop-color="#0D84C7"/>
+    </linearGradient>
+
+    <mask id="bottomCutout">
+      <rect width="1024" height="1024" fill="white"/>
+      <polygon points="512,536 0,1048 1024,1048" fill="black"/>
+    </mask>
+  </defs>
+
+  <!-- Crisp desktop app tile squircle -->
+  <rect
+    x="48"
+    y="48"
+    width="928"
+    height="928"
+    rx="216"
+    fill="url(#tileBg)"
+    stroke="url(#tileRim)"
+    stroke-width="6"
+  />
+
+  <!-- Subtle internal ambient glow -->
+  <circle cx="512" cy="512" r="350" fill="url(#ambientGlow)"/>
+
+  <!-- Optically centered open bottom-cut squircle arch -->
+  <path
+    fill="url(#archGrad)"
+    fill-rule="evenodd"
+    mask="url(#bottomCutout)"
+    d="
+      M 512 216
+      C 728 216, 832 320, 832 536
+      C 832 752, 728 856, 512 856
+      C 296 856, 192 752, 192 536
+      C 192 320, 296 216, 512 216
+      Z
+      M 512 344
+      C 381 344, 320 405, 320 536
+      C 320 667, 381 728, 512 728
+      C 643 728, 704 667, 704 536
+      C 704 405, 643 344, 512 344
+      Z
+    "
+  />
+
+  <!-- Center squircle core -->
+  <path
+    fill="url(#coreGrad)"
+    d="
+      M 512 408
+      C 598 408, 640 450, 640 536
+      C 640 622, 598 664, 512 664
+      C 426 664, 384 622, 384 536
+      C 384 450, 426 408, 512 408
+      Z
+    "
+  />
+</svg>

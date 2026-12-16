@@ -1,0 +1,57 @@
+{
+  "productName": "Menai",
+  "version": "0.1.0",
+  "identifier": "com.menai.viewer",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Menai",
+        "width": 1200,
+        "height": 800,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      },
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "fileAssociations": [
+      {
+        "ext": ["jpg", "jpeg", "png", "gif", "webp", "bmp"],
+        "name": "Image File",
+        "description": "Menai image file",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["mp4", "webm", "mkv", "ts"],
+        "name": "Video File",
+        "description": "Menai video file",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["mp3", "wav", "ogg", "flac", "m4a"],
+        "name": "Audio File",
+        "description": "Menai audio file",
+        "role": "Viewer"
+      }
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
+  }
+}

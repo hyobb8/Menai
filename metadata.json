@@ -1,0 +1,8 @@
+{
+  "name": "Menai v2",
+  "description": "Universal Media Viewer",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

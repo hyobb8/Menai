@@ -1,0 +1,66 @@
+{
+  "productName": "Menai",
+  "mainBinaryName": "Menai",
+  "version": "0.1.0",
+  "identifier": "com.menai.viewer",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Menai",
+        "width": 1200,
+        "height": 800,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      },
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "icons/ext/*.ico": "ext-icons/"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    },
+    "fileAssociations": [
+      { "ext": ["jpg"], "name": "Menai.jpg", "description": "", "role": "Viewer" },
+      { "ext": ["jpeg"], "name": "Menai.jpeg", "description": "", "role": "Viewer" },
+      { "ext": ["png"], "name": "Menai.png", "description": "", "role": "Viewer" },
+      { "ext": ["gif"], "name": "Menai.gif", "description": "", "role": "Viewer" },
+      { "ext": ["webp"], "name": "Menai.webp", "description": "", "role": "Viewer" },
+      { "ext": ["bmp"], "name": "Menai.bmp", "description": "", "role": "Viewer" },
+      { "ext": ["avif"], "name": "Menai.avif", "description": "", "role": "Viewer" },
+      { "ext": ["svg"], "name": "Menai.svg", "description": "", "role": "Viewer" },
+      { "ext": ["ico"], "name": "Menai.ico", "description": "", "role": "Viewer" },
+      { "ext": ["mp4"], "name": "Menai.mp4", "description": "", "role": "Viewer" },
+      { "ext": ["webm"], "name": "Menai.webm", "description": "", "role": "Viewer" },
+      { "ext": ["mkv"], "name": "Menai.mkv", "description": "", "role": "Viewer" },
+      { "ext": ["ts"], "name": "Menai.ts", "description": "", "role": "Viewer" },
+      { "ext": ["mp3"], "name": "Menai.mp3", "description": "", "role": "Viewer" },
+      { "ext": ["wav"], "name": "Menai.wav", "description": "", "role": "Viewer" },
+      { "ext": ["ogg"], "name": "Menai.ogg", "description": "", "role": "Viewer" },
+      { "ext": ["flac"], "name": "Menai.flac", "description": "", "role": "Viewer" },
+      { "ext": ["m4a"], "name": "Menai.m4a", "description": "", "role": "Viewer" }
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
+  }
+}

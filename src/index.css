@@ -1,0 +1,25 @@
+@import "tailwindcss";
+@source "../menai-app/src";
+@import "../menai-app/src/viewer.css";
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+    scroll-behavior: smooth;
+    color-scheme: dark;
+    word-break: keep-all;
+  }
+
+  code,
+  kbd,
+  pre,
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
