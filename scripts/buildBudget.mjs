@@ -155,3 +155,27 @@ export function needsShellForCommand(cmd, platform = process.platform) {
 export function getPythonCandidates(platform = process.platform) {
   return platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'];
 }
+
+/**
+ * Strips HTML comments, an optional leading H1 heading, and surrounding blank lines
+ * from RELEASE_NOTES.md content.
+ * @param {string | null | undefined} markdown
+ * @returns {string}
+ */
+export function extractReleaseNotesFromMarkdown(markdown) {
+  if (typeof markdown !== 'string') return '';
+  const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, '');
+  const lines = withoutComments.split(/\r?\n/).map((line) => line.replace(/[ \t]+$/g, ''));
+
+  let start = 0;
+  while (start < lines.length && lines[start].trim() === '') start += 1;
+  if (start < lines.length && /^#\s+/.test(lines[start].trim())) {
+    start += 1;
+    while (start < lines.length && lines[start].trim() === '') start += 1;
+  }
+
+  let end = lines.length;
+  while (end > start && lines[end - 1].trim() === '') end -= 1;
+
+  return lines.slice(start, end).join('\n');
+}

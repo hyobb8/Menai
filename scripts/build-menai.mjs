@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   MIB,
   computeLowMemCargoEnv,
+  extractReleaseNotesFromMarkdown,
   formatMiB,
   getPythonCandidates,
   mergeChildEnv,
@@ -30,6 +31,7 @@ const BUILD_INFO_PATH = path.join(MENAI_DIR, 'src', 'buildInfo.json');
 const DOWNLOADS_DIR = path.join(ROOT_DIR, 'public', 'downloads');
 const MANIFEST_PATH = path.join(ROOT_DIR, 'src', 'data', 'releaseManifest.json');
 const TAURI_CONF_PATH = path.join(TAURI_DIR, 'tauri.conf.json');
+const RELEASE_NOTES_PATH = path.join(ROOT_DIR, 'RELEASE_NOTES.md');
 
 function getArgValue(prefix) {
   const arg = process.argv.find((item) => item.startsWith(prefix));
@@ -504,6 +506,16 @@ function readReleaseNotesFromArgsOrEnv() {
   if (text) return text;
   const envNotes = process.env.MENAI_RELEASE_NOTES?.trim();
   if (envNotes) return envNotes;
+  if (fs.existsSync(RELEASE_NOTES_PATH)) {
+    try {
+      const fromFile = extractReleaseNotesFromMarkdown(
+        fs.readFileSync(RELEASE_NOTES_PATH, 'utf8')
+      );
+      if (fromFile) return fromFile;
+    } catch {
+      // fall through to default summary
+    }
+  }
   return 'Windows x64 빌드 업데이트';
 }
 

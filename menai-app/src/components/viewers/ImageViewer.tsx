@@ -22,6 +22,7 @@ interface ImageViewerProps {
   onRevealInFolder?: () => void;
   registerCopyImageDataProvider?: (provider: (() => Promise<Uint8Array | null>) | null) => void;
   onOrientationSaved?: () => void;
+  onMediaReady?: () => void;
   onNotify?: (message: string, tone?: 'success' | 'error') => void;
 }
 
@@ -42,6 +43,7 @@ export const ImageViewer = ({
   onRevealInFolder,
   registerCopyImageDataProvider,
   onOrientationSaved,
+  onMediaReady,
   onNotify,
 }: ImageViewerProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -109,6 +111,12 @@ export const ImageViewer = ({
     },
     [handleMediaLoad, markReady]
   );
+
+  useEffect(() => {
+    if (loadStatus === 'ready') {
+      onMediaReady?.();
+    }
+  }, [loadStatus, onMediaReady]);
 
   useEffect(() => {
     setRotationDeg(0);

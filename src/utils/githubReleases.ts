@@ -11,6 +11,7 @@ export interface GitHubReleaseAsset {
   name: string;
   size: number;
   browser_download_url: string;
+  digest?: string | null;
   updated_at?: string;
 }
 
@@ -89,6 +90,12 @@ export function parseSha256MapFromReleaseBody(body: string | null | undefined): 
   return map;
 }
 
+export function extractSha256FromAssetDigest(digest: string | null | undefined): string {
+  if (!digest) return '';
+  const match = /^sha256:([a-f0-9]{64})$/i.exec(digest.trim());
+  return match ? match[1].toLowerCase() : '';
+}
+
 export function parseReleaseNotesFromBody(body: string | null | undefined): string {
   if (!body) return 'GitHub Releases Windows x64 빌드';
   const lines = body
@@ -96,12 +103,13 @@ export function parseReleaseNotesFromBody(body: string | null | undefined): stri
     .map((line) => line.trim())
     .filter((line) => {
       if (!line) return false;
-      if (line.startsWith('#')) return false;
+      if (/^##\s+Menai Desktop\b/i.test(line)) return false;
+      if (/^###\s+배포 파일 및 SHA-256/i.test(line)) return false;
       if (line.startsWith('|')) return false;
       if (line.startsWith('- Windows SmartScreen')) return false;
       return true;
     });
-  return lines[0] || 'GitHub Releases Windows x64 빌드';
+  return lines.length > 0 ? lines.join('\n') : 'GitHub Releases Windows x64 빌드';
 }
 
 export function parseGitHubReleasesToHistory(
@@ -121,12 +129,14 @@ export function parseGitHubReleasesToHistory(
     for (const asset of assets) {
       const meta = classifyArtifactFromAssetName(asset.name);
       if (!meta) continue;
+      const sha256 =
+        extractSha256FromAssetDigest(asset.digest) || shaMap[asset.name] || '';
       artifacts.push({
         ...meta,
         fileName: asset.name,
         url: asset.browser_download_url,
         sizeBytes: Number(asset.size) || 0,
-        sha256: shaMap[asset.name] || '',
+        sha256,
         updatedAt: asset.updated_at || builtAt,
       });
     }

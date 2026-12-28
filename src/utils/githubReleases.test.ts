@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyArtifactFromAssetName,
+  extractSha256FromAssetDigest,
   mergeReleaseHistories,
   normalizeReleaseVersion,
   parseGitHubReleasesToHistory,
@@ -42,19 +43,22 @@ test('parseSha256MapFromReleaseBody and parseReleaseNotesFromBody extract checks
   assert.equal(map['Menai_20261216-1_setup.exe'], 'a'.repeat(64));
   assert.equal(map['Menai_20261216-1_portable.zip'], 'b'.repeat(64));
   assert.equal(parseReleaseNotesFromBody(body), '재생 안정성 개선 및 단축키 추가');
+  assert.equal(extractSha256FromAssetDigest(`sha256:${'d'.repeat(64)}`), 'd'.repeat(64));
+  assert.equal(extractSha256FromAssetDigest('invalid'), '');
 });
 
-test('parseGitHubReleasesToHistory maps non-draft releases and merges without duplicates', () => {
+test('parseGitHubReleasesToHistory maps non-draft releases, prefers asset.digest, and merges without duplicates', () => {
   const apiReleases: GitHubApiRelease[] = [
     {
       tag_name: 'v20261216-1',
       draft: false,
       published_at: '2026-12-16T03:00:00Z',
-      body: '새 기능 빌드\n| `Menai_20261216-1_setup.exe` | 3 MB | `' + 'c'.repeat(64) + '` |',
+      body: '- 기능 추가\n- 버그 수정',
       assets: [
         {
           name: 'Menai_20261216-1_setup.exe',
           size: 3100000,
+          digest: `sha256:${'e'.repeat(64)}`,
           browser_download_url: 'https://github.com/hyobb8/Menai/releases/download/v20261216-1/Menai_20261216-1_setup.exe',
         },
       ],
@@ -75,7 +79,8 @@ test('parseGitHubReleasesToHistory maps non-draft releases and merges without du
   const parsed = parseGitHubReleasesToHistory(apiReleases);
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].version, '20261216-1');
-  assert.equal(parsed[0].artifacts[0].sha256, 'c'.repeat(64));
+  assert.equal(parsed[0].notes, '- 기능 추가\n- 버그 수정');
+  assert.equal(parsed[0].artifacts[0].sha256, 'e'.repeat(64));
 
   const localFallback: ReleaseHistoryEntry[] = [
     {

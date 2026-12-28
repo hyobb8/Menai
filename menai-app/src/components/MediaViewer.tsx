@@ -7,6 +7,7 @@ import {
   copyTextOnly,
   deleteMediaFile,
   getAvailableRenameTarget,
+  getCoverArtStreamUrl,
   readBinaryFileBytes,
   readMediaMetadata,
   renameMediaFile,
@@ -16,6 +17,13 @@ import {
   setDisplaySleepPrevented,
   TauriMediaFile,
 } from '../lib/tauriUtils';
+import {
+  buildMetadataCacheKey,
+  MetadataCache,
+  MetadataLoadStatus,
+  resolveMetadataErrorMessage,
+  shouldAutoLoadMetadata,
+} from '../lib/metadataLoader';
 import {
   cycleRepeatMode,
   pickNextPlayableIndex,
@@ -70,11 +78,13 @@ type MediaRestoreState = {
   wasPlaying: boolean;
 };
 
-const MAX_AUTO_AUDIO_METADATA_BYTES = 100 * 1024 * 1024;
-const MAX_AUTO_IMAGE_METADATA_BYTES = 200 * 1024 * 1024;
 const MAX_PITCH_DECODE_BYTES = 150 * 1024 * 1024;
 
-type MetadataLoadStatus = 'idle' | 'skipped' | 'loading' | 'loaded' | 'failed';
+type CachedMetadataEntry = {
+  audio: RustAudioMetadata | null;
+  image: Record<string, any> | null;
+  coverArtUrl: string | null;
+};
 
 interface RenameModalProps {
   currentName: string;
@@ -315,13 +325,17 @@ export default function MediaViewer({
   const [shuffle, setShuffle] = useState<boolean>(() => localStorage.getItem('menai_shuffle') === 'true');
   const [isMediaPlaying, setIsMediaPlaying] = useState<boolean>(false);
   const [mediaCacheBusters, setMediaCacheBusters] = useState<Record<string, number>>({});
+  const [mediaReadyKey, setMediaReadyKey] = useState<string | null>(null);
 
   const copyImageDataProviderRef = useRef<(() => Promise<Uint8Array | null>) | null>(null);
   const mediaStateProviderRef = useRef<(() => MediaRestoreState | null) | null>(null);
   const deleteRestoreRef = useRef<MediaRestoreState | null>(null);
   const controlsHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loadedMetadataKeyRef = useRef<string | null>(null);
+  const activeMetadataKeyRef = useRef<string | null>(null);
+  const completedMetadataKeyRef = useRef<string | null>(null);
+  const metadataRequestEpochRef = useRef<number>(0);
+  const metadataCacheRef = useRef<MetadataCache<CachedMetadataEntry>>(new MetadataCache(64));
 
   const updateSettings = useCallback((newSettings: Partial<ViewerSettings>) => {
     setSettings((prev) => {
@@ -761,40 +775,74 @@ export default function MediaViewer({
     setRenameError(null);
   }, []);
 
-  const loadCurrentMetadata = useCallback(async (mode: 'auto' | 'manual' = 'manual') => {
-    if (!currentFile || isVideo) return;
+  const currentFilePath = currentFile?.path;
+  const currentFileSize = currentFile?.size ?? 0;
+  const currentFileLastModified = currentFile?.lastModified ?? 0;
+  const currentFileType = currentFile?.type;
+  const currentFileIsRemote = Boolean(currentFile?.isRemote);
+  const currentBustNonce = currentFilePath ? (mediaCacheBusters[currentFilePath] ?? 0) : 0;
+  const currentMetadataKey = currentFilePath && currentFileType
+    ? buildMetadataCacheKey(currentFilePath, currentFileSize, currentFileLastModified, currentBustNonce)
+    : '';
 
-    if (
-      mode === 'auto'
-      && ((isAudio && currentFile.size > MAX_AUTO_AUDIO_METADATA_BYTES)
-        || (isImage && currentFile.size > MAX_AUTO_IMAGE_METADATA_BYTES))
-    ) {
-      setMetadataStatus('skipped');
-      setMetadataError(null);
-      return;
+  const fetchAndApplyMetadata = useCallback(async (forceManual = false) => {
+    if (!currentFilePath || !currentFileType || currentFileType === 'video') return;
+
+    const cacheKey = currentMetadataKey;
+    if (!forceManual) {
+      const cached = metadataCacheRef.current.get(cacheKey);
+      if (cached) {
+        completedMetadataKeyRef.current = cacheKey;
+        setAudioMetadata(cached.audio);
+        setImageMetadata(cached.image);
+        setCoverArtUrl(cached.coverArtUrl);
+        setMetadataStatus('loaded');
+        setMetadataError(null);
+        return;
+      }
     }
 
+    const requestEpoch = ++metadataRequestEpochRef.current;
     setMetadataStatus('loading');
     setMetadataError(null);
 
     try {
-      const metadata = await readMediaMetadata(currentFile.path, currentFile.type);
+      const versionTag = `${currentFileSize}-${currentFileLastModified}-${currentBustNonce}`;
+      const streamCoverUrl = currentFileType === 'audio'
+        ? await getCoverArtStreamUrl(currentFilePath, versionTag)
+        : '';
+      const metadata = await readMediaMetadata(currentFilePath, currentFileType, {
+        includeCover: currentFileType === 'audio' && !streamCoverUrl,
+      });
+
+      if (metadataRequestEpochRef.current !== requestEpoch) return;
+
+      const resolvedCoverUrl = currentFileType === 'audio'
+        ? (streamCoverUrl || metadata.coverArtDataUrl)
+        : null;
+
+      metadataCacheRef.current.set(cacheKey, {
+        audio: metadata.audio,
+        image: metadata.image,
+        coverArtUrl: resolvedCoverUrl,
+      });
+      completedMetadataKeyRef.current = cacheKey;
       setAudioMetadata(metadata.audio);
       setImageMetadata(metadata.image);
-      setCoverArtUrl(metadata.coverArtDataUrl);
+      setCoverArtUrl(resolvedCoverUrl);
       setMetadataStatus('loaded');
     } catch (error) {
       console.error('Error loading metadata:', error);
+      if (metadataRequestEpochRef.current !== requestEpoch) return;
       setMetadataStatus('failed');
-      setMetadataError(
-        typeof error === 'string'
-          ? error
-          : error instanceof Error
-          ? error.message
-          : '메타데이터를 불러오지 못했습니다.'
-      );
+      setMetadataError(resolveMetadataErrorMessage(error));
     }
-  }, [currentFile, isAudio, isImage, isVideo]);
+  }, [currentBustNonce, currentFileLastModified, currentFilePath, currentFileSize, currentFileType, currentMetadataKey]);
+
+  const handleCurrentMediaReady = useCallback(() => {
+    if (!currentMetadataKey) return;
+    setMediaReadyKey((prev) => (prev === currentMetadataKey ? prev : currentMetadataKey));
+  }, [currentMetadataKey]);
 
   const handleCopy = useCallback(async () => {
     if (!currentFile) return;
@@ -904,73 +952,66 @@ export default function MediaViewer({
     };
   }, [currentFile, handleCopyPixelsOnly, showToast]);
 
-  const currentFilePath = currentFile?.path;
-  const currentFileSize = currentFile?.size ?? 0;
-  const currentFileType = currentFile?.type;
-  const currentFileIsRemote = Boolean(currentFile?.isRemote);
-
   useEffect(() => {
-    if (!currentFilePath || !currentFileType) return;
+    if (!currentFilePath || !currentFileType || !currentMetadataKey) return;
 
-    const bustNonce = mediaCacheBusters[currentFilePath] ?? 0;
-    const metadataKey = `${currentFilePath}::${currentFileSize}::${bustNonce}`;
-    if (loadedMetadataKeyRef.current === metadataKey) {
-      return;
-    }
-    loadedMetadataKeyRef.current = metadataKey;
+    const isNewFile = activeMetadataKeyRef.current !== currentMetadataKey;
+    if (isNewFile) {
+      activeMetadataKeyRef.current = currentMetadataKey;
+      completedMetadataKeyRef.current = null;
+      metadataRequestEpochRef.current += 1;
+      setAudioMetadata(null);
+      setImageMetadata(null);
+      setCoverArtUrl(null);
+      setResolution(null);
+      setMetadataError(null);
 
-    setAudioMetadata(null);
-    setImageMetadata(null);
-    setCoverArtUrl(null);
-    setResolution(null);
-    setMetadataStatus(isVideo ? 'idle' : 'loading');
-    setMetadataError(null);
-
-    let cancelled = false;
-
-    const loadMetadata = async () => {
-      if (isVideo) return;
-      if (
-        currentFileIsRemote
-        || (isAudio && currentFileSize > MAX_AUTO_AUDIO_METADATA_BYTES)
-        || (isImage && currentFileSize > MAX_AUTO_IMAGE_METADATA_BYTES)
-      ) {
-        if (!cancelled) setMetadataStatus('skipped');
+      const cached = metadataCacheRef.current.get(currentMetadataKey);
+      if (cached) {
+        completedMetadataKeyRef.current = currentMetadataKey;
+        setAudioMetadata(cached.audio);
+        setImageMetadata(cached.image);
+        setCoverArtUrl(cached.coverArtUrl);
+        setMetadataStatus('loaded');
         return;
       }
+    }
 
-      try {
-        const metadata = await readMediaMetadata(currentFilePath, currentFileType);
-        if (cancelled) return;
-        setAudioMetadata(metadata.audio);
-        setImageMetadata(metadata.image);
-        setCoverArtUrl(metadata.coverArtDataUrl);
-        setMetadataStatus('loaded');
-      } catch (error) {
-        console.error('Error loading metadata:', error);
-        if (!cancelled) {
-          setMetadataStatus('failed');
-          setMetadataError(
-            typeof error === 'string'
-              ? error
-              : error instanceof Error
-              ? error.message
-              : '메타데이터를 불러오지 못했습니다.'
-          );
-        }
-      }
-    };
+    if (completedMetadataKeyRef.current === currentMetadataKey) {
+      return;
+    }
 
-    void loadMetadata();
+    const decision = shouldAutoLoadMetadata({
+      mediaType: currentFileType,
+      isRemote: currentFileIsRemote,
+      mediaReady: mediaReadyKey === currentMetadataKey,
+      size: currentFileSize,
+    });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [currentFileIsRemote, currentFilePath, currentFileSize, currentFileType, isAudio, isImage, isVideo, mediaCacheBusters]);
+    if (decision === 'skip') {
+      setMetadataStatus(currentFileType === 'video' ? 'idle' : 'skipped');
+      return;
+    }
+
+    if (decision === 'wait') {
+      setMetadataStatus('waiting');
+      return;
+    }
+
+    void fetchAndApplyMetadata(false);
+  }, [
+    currentFileIsRemote,
+    currentFilePath,
+    currentFileSize,
+    currentFileType,
+    currentMetadataKey,
+    fetchAndApplyMetadata,
+    mediaReadyKey,
+  ]);
 
   useEffect(() => {
     return () => {
-      if (coverArtUrl) {
+      if (coverArtUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(coverArtUrl);
       }
     };
@@ -1192,6 +1233,7 @@ export default function MediaViewer({
               [currentFile.path]: Date.now(),
             }));
           }}
+          onMediaReady={handleCurrentMediaReady}
           onNotify={showToast}
         />
       )}
@@ -1250,6 +1292,11 @@ export default function MediaViewer({
           audioMetadata={audioMetadata}
           coverArtUrl={coverArtUrl}
           audioAlbumArtBg={settings.audioAlbumArtBg}
+          metadataStatus={metadataStatus}
+          onRetryMetadata={() => {
+            void fetchAndApplyMetadata(true);
+          }}
+          onMediaReady={handleCurrentMediaReady}
           isFullscreen={isFullscreen}
           toggleFullscreen={toggleFullscreen}
           controlsVisible={controlsVisible}
@@ -1307,7 +1354,7 @@ export default function MediaViewer({
             metadataStatus={metadataStatus}
             metadataError={metadataError}
             onLoadMetadata={() => {
-              void loadCurrentMetadata('manual');
+              void fetchAndApplyMetadata(true);
             }}
             onClose={() => setShowMetadata(false)}
           />

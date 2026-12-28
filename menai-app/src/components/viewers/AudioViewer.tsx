@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Music } from 'lucide-react';
+import { Loader2, Music, RotateCw } from 'lucide-react';
 import { MarqueeText } from '../ui/MarqueeText';
 import { CopyActionsConfig, CustomController, SeekStepSettings } from '../ui/CustomController';
 import { Visualizer } from '../ui/Visualizer';
@@ -8,6 +8,7 @@ import { usePitchShifter } from '../../hooks/usePitchShifter';
 import { useMediaLoadRetry } from '../../hooks/useMediaLoadRetry';
 import { findActiveLrcLineIndex, parseLrcContent, ParsedLyrics } from '../../lib/lrcParser';
 import { decodeSubtitleBytes } from '../../lib/subtitles';
+import type { MetadataLoadStatus } from '../../lib/metadataLoader';
 import {
   copyImagePixelsOnly,
   findCompanionLyrics,
@@ -22,6 +23,9 @@ interface AudioViewerProps {
   audioMetadata: RustAudioMetadata | null;
   coverArtUrl: string | null;
   audioAlbumArtBg: boolean;
+  metadataStatus?: MetadataLoadStatus;
+  onRetryMetadata?: () => void;
+  onMediaReady?: () => void;
   path: string;
   fileName: string;
   fileSize?: number;
@@ -66,6 +70,9 @@ export const AudioViewer = ({
   audioMetadata,
   coverArtUrl,
   audioAlbumArtBg,
+  metadataStatus = 'idle',
+  onRetryMetadata,
+  onMediaReady,
   path,
   fileName,
   fileSize,
@@ -101,6 +108,12 @@ export const AudioViewer = ({
   const [fileLyrics, setFileLyrics] = useState<ParsedLyrics | null>(null);
   const [lyricsSourceLabel, setLyricsSourceLabel] = useState<string>('LRC');
   const [showLyricsPanel, setShowLyricsPanel] = useState(true);
+  const [loadedCoverUrl, setLoadedCoverUrl] = useState<string | null>(null);
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
+
+  const isCoverLoaded = Boolean(coverArtUrl && loadedCoverUrl === coverArtUrl && failedCoverUrl !== coverArtUrl);
+  const shouldRenderCoverImg = Boolean(coverArtUrl && failedCoverUrl !== coverArtUrl);
+  const activeCoverArtUrl = isCoverLoaded ? coverArtUrl : null;
 
   const probeCurrentFile = useCallback(() => probeMediaAccess(path), [path]);
 
@@ -125,6 +138,12 @@ export const AudioViewer = ({
     mediaRef,
     fileSize
   );
+
+  useEffect(() => {
+    if (loadStatus === 'ready') {
+      onMediaReady?.();
+    }
+  }, [loadStatus, onMediaReady]);
 
   const loadLrcFile = useCallback(async (lrcPath: string, announce = false) => {
     const bytes = await readBinaryFileBytes(lrcPath);
@@ -249,22 +268,22 @@ export const AudioViewer = ({
   }, [registerMediaStateProvider]);
 
   const handleCopyAlbumArt = useCallback(async () => {
-    if (!coverArtUrl) return;
+    if (!activeCoverArtUrl) return;
     try {
-      const resp = await fetch(coverArtUrl);
+      const resp = await fetch(activeCoverArtUrl);
       const bytes = new Uint8Array(await resp.arrayBuffer());
       const ok = await copyImagePixelsOnly(bytes);
       onNotify?.(ok ? '앨범아트가 클립보드에 복사되었습니다.' : '앨범아트 복사에 실패했습니다.', ok ? 'success' : 'error');
     } catch {
       onNotify?.('앨범아트 복사에 실패했습니다.', 'error');
     }
-  }, [coverArtUrl, onNotify]);
+  }, [activeCoverArtUrl, onNotify]);
 
   // Windows SMTC / MediaSession integration
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     try {
-      const artwork = coverArtUrl ? [{ src: coverArtUrl }] : undefined;
+      const artwork = activeCoverArtUrl ? [{ src: activeCoverArtUrl }] : undefined;
       navigator.mediaSession.metadata = new MediaMetadata({
         title: audioMetadata?.common?.title || fileName,
         artist: audioMetadata?.common?.artist || '',
@@ -309,7 +328,7 @@ export const AudioViewer = ({
     } catch {
       // ignore MediaSession failures
     }
-  }, [audioMetadata, coverArtUrl, fileName, isPlaying, onNextTrack, onPrevTrack, seekSteps.shift]);
+  }, [activeCoverArtUrl, audioMetadata, fileName, isPlaying, onNextTrack, onPrevTrack, seekSteps.shift]);
 
   const hasLyrics = Boolean(parsedLyrics && parsedLyrics.lines.length > 0);
   const displayLyricsSplit = hasLyrics && showLyricsPanel;
@@ -318,21 +337,21 @@ export const AudioViewer = ({
     if (!copyActions) return undefined;
     return {
       ...copyActions,
-      pixelCopyLabel: coverArtUrl ? '앨범아트 복사' : null,
-      onCopyPixelsOnly: coverArtUrl
+      pixelCopyLabel: activeCoverArtUrl ? '앨범아트 복사' : null,
+      onCopyPixelsOnly: activeCoverArtUrl
         ? () => {
             void handleCopyAlbumArt();
           }
         : undefined,
     };
-  }, [copyActions, coverArtUrl, handleCopyAlbumArt]);
+  }, [activeCoverArtUrl, copyActions, handleCopyAlbumArt]);
 
   return (
     <div className="absolute inset-0 w-full h-full flex items-center justify-center pointer-events-none overflow-hidden px-6">
-      {audioAlbumArtBg && coverArtUrl && (
+      {audioAlbumArtBg && activeCoverArtUrl && (
         <div
           className="absolute inset-0 w-full h-full bg-cover bg-center blur-2xl scale-110 transition-all duration-1000"
-          style={{ backgroundImage: `url(${coverArtUrl})` }}
+          style={{ backgroundImage: `url(${activeCoverArtUrl})` }}
         />
       )}
 
@@ -349,12 +368,22 @@ export const AudioViewer = ({
             </div>
           )}
           <div className="w-64 h-64 bg-zinc-800 rounded-none flex items-center justify-center mb-8 shrink-0 overflow-hidden shadow-[0_0_30px_rgba(0,0,0,0.5)] relative">
-            {coverArtUrl ? (
-              <img src={coverArtUrl} alt="Cover Art" className="w-full h-full object-cover" />
-            ) : (
+            {!isCoverLoaded && (
               <div className="w-full h-full flex items-center justify-center bg-zinc-800">
                 <Music className={`w-24 h-24 text-zinc-600 ${isPlaying ? 'animate-pulse' : ''}`} />
               </div>
+            )}
+            {shouldRenderCoverImg && coverArtUrl && (
+              <img
+                key={coverArtUrl}
+                src={coverArtUrl}
+                alt="앨범아트"
+                onLoad={() => setLoadedCoverUrl(coverArtUrl)}
+                onError={() => setFailedCoverUrl(coverArtUrl)}
+                className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+                  isCoverLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
             )}
           </div>
 
@@ -362,6 +391,16 @@ export const AudioViewer = ({
             <MarqueeText text={audioMetadata?.common?.title || fileName} textClassName="text-2xl font-bold text-white" />
             {audioMetadata?.common?.artist && <MarqueeText text={audioMetadata.common.artist} textClassName="text-white font-medium" />}
             {audioMetadata?.common?.album && <MarqueeText text={audioMetadata.common.album} textClassName="text-white text-sm" />}
+            {!audioMetadata && metadataStatus === 'failed' && onRetryMetadata && (
+              <button
+                type="button"
+                onClick={onRetryMetadata}
+                className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-white/20 hover:text-white transition-colors cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                메타데이터 다시 불러오기
+              </button>
+            )}
           </div>
 
           <div className="w-[230px] h-16 mt-auto shrink-0">

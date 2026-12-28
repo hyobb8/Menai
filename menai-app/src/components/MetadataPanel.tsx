@@ -1,6 +1,8 @@
 import { X, FileText } from 'lucide-react';
 import { formatFileSize } from '../lib/utils';
 
+import type { MetadataLoadStatus } from '../lib/metadataLoader';
+
 interface MetadataPanelProps {
   fileName: string;
   filePath: string;
@@ -11,7 +13,7 @@ interface MetadataPanelProps {
   resolution: { w: number, h: number } | null;
   imageMetadata: Record<string, any> | null;
   audioMetadata: any | null;
-  metadataStatus?: 'idle' | 'skipped' | 'loading' | 'loaded' | 'failed';
+  metadataStatus?: MetadataLoadStatus;
   metadataError?: string | null;
   onLoadMetadata?: () => void;
   onClose: () => void;
@@ -41,9 +43,11 @@ export const MetadataPanel = ({ fileName, filePath, fileSize, fileType, isRemote
     >
       <div className="flex items-center gap-3 mb-3 border-b border-white/10 pb-2">
         <button 
+          type="button"
           onClick={onClose}
           className="p-1 -ml-1 rounded-full hover:bg-white/20 transition-colors"
           title="닫기 (Tab)"
+          aria-label="파일 정보 닫기"
         >
           <X className="w-5 h-5" />
         </button>
@@ -68,9 +72,22 @@ export const MetadataPanel = ({ fileName, filePath, fileSize, fileType, isRemote
           <MetaItem label="해상도" value={<span className="font-mono">{resolution.w} × {resolution.h}</span>} />
         )}
 
-        {!hasDetailedMetadata && metadataStatus === 'loading' && (
-          <div className="border-t border-white/10 pt-3 mt-3 text-sm text-zinc-300">
-            메타데이터 불러오는 중...
+        {!hasDetailedMetadata && (metadataStatus === 'loading' || metadataStatus === 'waiting') && (
+          <div className="border-t border-white/10 pt-3 mt-3 space-y-2">
+            <p className="text-sm text-zinc-300">
+              {metadataStatus === 'waiting'
+                ? '재생 준비가 끝난 뒤 메타데이터를 자동으로 불러옵니다...'
+                : '메타데이터 불러오는 중...'}
+            </p>
+            {metadataStatus === 'waiting' && onLoadMetadata && (
+              <button
+                type="button"
+                onClick={onLoadMetadata}
+                className="w-full rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-white/20 transition-colors cursor-pointer"
+              >
+                지금 바로 불러오기
+              </button>
+            )}
           </div>
         )}
 
@@ -79,8 +96,8 @@ export const MetadataPanel = ({ fileName, filePath, fileSize, fileType, isRemote
             <p className="text-sm text-zinc-300 mb-3 leading-relaxed">
               {metadataStatus === 'skipped'
                 ? isRemote
-                  ? '재생 지연을 방지하기 위해 상세 정보 자동 로드를 건너뛰었습니다.'
-                  : '용량이 큰 파일은 자동 상세 메타데이터 로드를 건너뜁니다.'
+                  ? '네트워크 파일은 재생이 준비된 뒤 자동으로 메타데이터를 불러옵니다.'
+                  : '초대용량 파일은 자동 상세 메타데이터 로드를 건너뜁니다.'
                 : (metadataError || '메타데이터를 불러오지 못했습니다.')}
             </p>
             <button
@@ -88,7 +105,7 @@ export const MetadataPanel = ({ fileName, filePath, fileSize, fileType, isRemote
               onClick={onLoadMetadata}
               className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500 transition-colors cursor-pointer"
             >
-              상세 정보 불러오기
+              {metadataStatus === 'failed' ? '다시 불러오기' : '상세 정보 불러오기'}
             </button>
           </div>
         )}

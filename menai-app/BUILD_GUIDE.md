@@ -1,5 +1,7 @@
 # Menai Windows 빌드 문제 해결 및 저메모리·외부 빌드 대책
 
+> **중요 (AI Studio 작업 시)**: 4 GiB RAM / 0 B Swap 컨테이너에서는 경량 옵션을 적용해도 Rust/Tauri Windows 크로스 빌드가 OOM으로 실패합니다. **이 환경에서 빌드를 시도하지 말고** `.github/workflows/build-windows.yml`(GitHub Actions)에서 빌드하세요. (세부 규칙: 루트 `AGENTS.md`)
+
 컨테이너 기반 Windows x64 크로스 컴파일(`cargo-xwin` + Tauri v2 + NSIS) 환경에서 발생한 **컨테이너 메모리 고갈(OOM) / 응답 없음 / 할당량 초과**의 근본 원인과 해결책을 정리한 문서입니다.
 
 ---

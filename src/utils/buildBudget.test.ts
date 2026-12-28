@@ -5,6 +5,7 @@ import {
   MIB,
   buildChildPathEnv,
   computeLowMemCargoEnv,
+  extractReleaseNotesFromMarkdown,
   getPythonCandidates,
   mergeChildEnv,
   needsShellForCommand,
@@ -120,4 +121,23 @@ test('needsShellForCommand and getPythonCandidates handle Windows .cmd wrappers 
 
   assert.deepEqual(getPythonCandidates('win32'), ['python', 'python3']);
   assert.deepEqual(getPythonCandidates('linux'), ['python3', 'python']);
+});
+
+test('extractReleaseNotesFromMarkdown strips HTML comments, leading H1, and outer blank lines while preserving bullets', () => {
+  const sample = [
+    '# 다음 릴리즈 노트',
+    '',
+    '<!--',
+    '안내 주석',
+    '-->',
+    '',
+    '- 새 기능 추가  ',
+    '- 버그 수정',
+    '',
+  ].join('\n');
+  assert.equal(extractReleaseNotesFromMarkdown(sample), '- 새 기능 추가\n- 버그 수정');
+
+  const emptyTemplate = '# 다음 릴리즈 노트\n\n<!-- 주석만 있음 -->\n\n';
+  assert.equal(extractReleaseNotesFromMarkdown(emptyTemplate), '');
+  assert.equal(extractReleaseNotesFromMarkdown(null), '');
 });

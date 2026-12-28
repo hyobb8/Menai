@@ -154,7 +154,7 @@ export function VersionHistorySection({ releases, targetTriple }: VersionHistory
                       </span>
                     </div>
                     {release.notes && (
-                      <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                      <p className="mt-1.5 text-xs leading-relaxed text-zinc-400 whitespace-pre-line">
                         {release.notes}
                       </p>
                     )}

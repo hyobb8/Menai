@@ -1,4 +1,5 @@
 use std::collections::hash_map::RandomState;
+use std::collections::VecDeque;
 use std::fs::File;
 use std::hash::BuildHasher;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -6,14 +7,99 @@ use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MAX_HUNG_STREAM_THREADS: usize = 8;
+const MAX_HUNG_COVER_THREADS: usize = 2;
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 const MID_STREAM_READ_TIMEOUT_MS: u64 = 8000;
+const MAX_CACHED_COVERS: usize = 16;
+const MAX_COVER_CACHE_TOTAL_BYTES: usize = 32 * 1024 * 1024;
 
 static HUNG_STREAM_THREADS: AtomicUsize = AtomicUsize::new(0);
+static HUNG_COVER_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CoverCacheKey {
+    path: String,
+    size: u64,
+    modified_ms: u64,
+}
+
+#[derive(Clone)]
+struct CachedCover {
+    mime_type: String,
+    data: Vec<u8>,
+    etag: String,
+}
+
+struct CoverArtCache {
+    entries: VecDeque<(CoverCacheKey, Option<Arc<CachedCover>>)>,
+    total_bytes: usize,
+    max_entries: usize,
+    max_total_bytes: usize,
+}
+
+impl CoverArtCache {
+    fn new(max_entries: usize, max_total_bytes: usize) -> Self {
+        Self {
+            entries: VecDeque::new(),
+            total_bytes: 0,
+            max_entries,
+            max_total_bytes,
+        }
+    }
+
+    fn get(&mut self, key: &CoverCacheKey) -> Option<Option<Arc<CachedCover>>> {
+        let idx = self.entries.iter().position(|(k, _)| k == key)?;
+        let (k, v) = self.entries.remove(idx)?;
+        let cloned = v.clone();
+        self.entries.push_back((k, v));
+        Some(cloned)
+    }
+
+    fn insert(&mut self, key: CoverCacheKey, value: Option<Arc<CachedCover>>) {
+        if let Some(idx) = self.entries.iter().position(|(k, _)| k == &key) {
+            if let Some((_, Some(old))) = self.entries.remove(idx) {
+                self.total_bytes = self.total_bytes.saturating_sub(old.data.len());
+            }
+        }
+
+        let added_bytes = value.as_ref().map(|c| c.data.len()).unwrap_or(0);
+        if added_bytes > self.max_total_bytes {
+            return;
+        }
+
+        self.total_bytes = self.total_bytes.saturating_add(added_bytes);
+        self.entries.push_back((key, value));
+
+        while self.entries.len() > self.max_entries || self.total_bytes > self.max_total_bytes {
+            if let Some((_, Some(evicted))) = self.entries.pop_front() {
+                self.total_bytes = self.total_bytes.saturating_sub(evicted.data.len());
+            } else if self.entries.is_empty() {
+                break;
+            }
+        }
+    }
+}
+
+static COVER_ART_CACHE: OnceLock<Mutex<CoverArtCache>> = OnceLock::new();
+
+fn cover_cache() -> &'static Mutex<CoverArtCache> {
+    COVER_ART_CACHE.get_or_init(|| {
+        Mutex::new(CoverArtCache::new(
+            MAX_CACHED_COVERS,
+            MAX_COVER_CACHE_TOTAL_BYTES,
+        ))
+    })
+}
+
+fn build_cover_etag(key: &CoverCacheKey, data_len: usize) -> String {
+    let hasher = RandomState::new();
+    let digest = hasher.hash_one((&key.path, key.size, key.modified_ms, data_len));
+    format!("\"{:016x}\"", digest)
+}
 
 struct MediaServerConfig {
     port: u16,
@@ -24,6 +110,7 @@ static MEDIA_SERVER_CONFIG: OnceLock<MediaServerConfig> = OnceLock::new();
 
 struct StallTrackerGuard {
     state: Arc<AtomicU8>,
+    counter: &'static AtomicUsize,
 }
 
 impl Drop for StallTrackerGuard {
@@ -33,17 +120,17 @@ impl Drop for StallTrackerGuard {
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
-            HUNG_STREAM_THREADS.fetch_sub(1, Ordering::AcqRel);
+            self.counter.fetch_sub(1, Ordering::AcqRel);
         }
     }
 }
 
-fn claim_stall_if_timed_out(state: &Arc<AtomicU8>) {
+fn claim_stall_if_timed_out(state: &Arc<AtomicU8>, counter: &'static AtomicUsize) {
     if state
         .compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire)
         .is_ok()
     {
-        HUNG_STREAM_THREADS.fetch_add(1, Ordering::AcqRel);
+        counter.fetch_add(1, Ordering::AcqRel);
     }
 }
 
@@ -251,6 +338,7 @@ fn open_and_prime_with_timeout(
         .spawn(move || {
             let _guard = StallTrackerGuard {
                 state: worker_state,
+                counter: &HUNG_STREAM_THREADS,
             };
             let p = Path::new(&path);
             let mut file = match File::open(p) {
@@ -361,13 +449,221 @@ fn open_and_prime_with_timeout(
     match rx.recv_timeout(Duration::from_millis(timeout_ms)) {
         Ok(res) => Ok(res),
         Err(RecvTimeoutError::Timeout) => {
-            claim_stall_if_timed_out(&state);
+            claim_stall_if_timed_out(&state, &HUNG_STREAM_THREADS);
             if let Ok(res) = rx.try_recv() {
                 return Ok(res);
             }
             Err("timeout")
         }
         Err(RecvTimeoutError::Disconnected) => Err("disconnected"),
+    }
+}
+
+enum CoverOutcome {
+    Found(Arc<CachedCover>),
+    Empty,
+    NotFound,
+    IoError(String),
+}
+
+fn load_cover_art_with_timeout(path: String, timeout_ms: u64) -> Result<CoverOutcome, &'static str> {
+    if HUNG_COVER_THREADS.load(Ordering::Acquire) >= MAX_HUNG_COVER_THREADS {
+        return Err("too_many_hung_cover_io");
+    }
+
+    let state = Arc::new(AtomicU8::new(0));
+    let worker_state = Arc::clone(&state);
+    let (tx, rx) = mpsc::channel::<CoverOutcome>();
+
+    let spawned = std::thread::Builder::new()
+        .name("menai-cover-io".to_string())
+        .spawn(move || {
+            let _guard = StallTrackerGuard {
+                state: worker_state,
+                counter: &HUNG_COVER_THREADS,
+            };
+            let meta = match std::fs::metadata(Path::new(&path)) {
+                Ok(m) if m.is_file() => m,
+                Ok(_) => {
+                    let _ = tx.send(CoverOutcome::NotFound);
+                    return;
+                }
+                Err(err) => {
+                    let outcome = if err.kind() == std::io::ErrorKind::NotFound {
+                        CoverOutcome::NotFound
+                    } else {
+                        CoverOutcome::IoError(err.to_string())
+                    };
+                    let _ = tx.send(outcome);
+                    return;
+                }
+            };
+
+            let key = CoverCacheKey {
+                path: path.clone(),
+                size: meta.len(),
+                modified_ms: crate::extract_timestamp_ms(&meta),
+            };
+
+            if let Ok(mut guard) = cover_cache().lock() {
+                if let Some(cached) = guard.get(&key) {
+                    let outcome = match cached {
+                        Some(c) => CoverOutcome::Found(c),
+                        None => CoverOutcome::Empty,
+                    };
+                    let _ = tx.send(outcome);
+                    return;
+                }
+            }
+
+            let parsed = match crate::extract_audio_cover_art(&path) {
+                Ok(opt) => opt,
+                Err(err) => {
+                    let _ = tx.send(CoverOutcome::IoError(err));
+                    return;
+                }
+            };
+
+            let cached = parsed.map(|(mime_type, data)| {
+                let etag = build_cover_etag(&key, data.len());
+                Arc::new(CachedCover {
+                    mime_type,
+                    data,
+                    etag,
+                })
+            });
+
+            if let Ok(mut guard) = cover_cache().lock() {
+                guard.insert(key, cached.clone());
+            }
+
+            let outcome = match cached {
+                Some(c) => CoverOutcome::Found(c),
+                None => CoverOutcome::Empty,
+            };
+            let _ = tx.send(outcome);
+        });
+
+    if spawned.is_err() {
+        return Err("spawn_failed");
+    }
+
+    match rx.recv_timeout(Duration::from_millis(timeout_ms)) {
+        Ok(res) => Ok(res),
+        Err(RecvTimeoutError::Timeout) => {
+            claim_stall_if_timed_out(&state, &HUNG_COVER_THREADS);
+            if let Ok(res) = rx.try_recv() {
+                return Ok(res);
+            }
+            Err("timeout")
+        }
+        Err(RecvTimeoutError::Disconnected) => Err("disconnected"),
+    }
+}
+
+fn write_cover_response(
+    stream: &mut TcpStream,
+    status_line: &str,
+    extra_headers: &[(&str, &str)],
+    body: &[u8],
+) {
+    let mut head = format!(
+        "HTTP/1.1 {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Range, Content-Type, If-None-Match\r\nAccess-Control-Expose-Headers: ETag, Content-Length\r\nConnection: close\r\nContent-Length: {}\r\n",
+        status_line,
+        body.len()
+    );
+    for (k, v) in extra_headers {
+        head.push_str(&format!("{}: {}\r\n", k, v));
+    }
+    head.push_str("\r\n");
+
+    let _ = stream.write_all(head.as_bytes());
+    if !body.is_empty() {
+        let _ = stream.write_all(body);
+    }
+    let _ = stream.flush();
+}
+
+fn handle_cover_request(
+    stream: &mut TcpStream,
+    raw_path: String,
+    is_head: bool,
+    if_none_match: Option<&str>,
+) {
+    let Some((media_type, _)) = crate::classify_media(&raw_path) else {
+        write_status_response(stream, "403 Forbidden", &[], b"Unsupported media type");
+        return;
+    };
+    if media_type != "audio" {
+        write_status_response(stream, "403 Forbidden", &[], b"Cover art is only available for audio");
+        return;
+    }
+
+    let is_remote = crate::is_remote_or_webdav_path(&raw_path);
+    let timeout_ms = if is_remote { 5500 } else { 6000 };
+
+    match load_cover_art_with_timeout(raw_path, timeout_ms) {
+        Ok(CoverOutcome::Found(cover)) => {
+            if let Some(inm) = if_none_match {
+                if inm.trim() == cover.etag {
+                    write_cover_response(
+                        stream,
+                        "304 Not Modified",
+                        &[
+                            ("ETag", &cover.etag),
+                            ("Cache-Control", "private, max-age=300"),
+                        ],
+                        b"",
+                    );
+                    return;
+                }
+            }
+            let body = if is_head { &[][..] } else { cover.data.as_slice() };
+            let mut head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nETag: {}\r\nCache-Control: private, max-age=300\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Expose-Headers: ETag, Content-Length\r\nConnection: close\r\n\r\n",
+                cover.mime_type,
+                cover.data.len(),
+                cover.etag
+            );
+            let _ = stream.write_all(head.as_bytes());
+            head.clear();
+            if !body.is_empty() {
+                let _ = stream.write_all(body);
+            }
+            let _ = stream.flush();
+        }
+        Ok(CoverOutcome::Empty) => {
+            write_cover_response(
+                stream,
+                "204 No Content",
+                &[("Cache-Control", "private, max-age=300")],
+                b"",
+            );
+        }
+        Ok(CoverOutcome::NotFound) => {
+            write_status_response(
+                stream,
+                "404 Not Found",
+                &[("Content-Type", "text/plain; charset=utf-8")],
+                b"Not Found",
+            );
+        }
+        Ok(CoverOutcome::IoError(msg)) => {
+            write_status_response(
+                stream,
+                "502 Bad Gateway",
+                &[("Content-Type", "text/plain; charset=utf-8")],
+                msg.as_bytes(),
+            );
+        }
+        Err(_) => {
+            write_status_response(
+                stream,
+                "504 Gateway Timeout",
+                &[("Content-Type", "text/plain; charset=utf-8")],
+                b"Cover art read timed out",
+            );
+        }
     }
 }
 
@@ -396,6 +692,7 @@ fn handle_http_connection(mut stream: TcpStream, expected_token: &str) {
     };
 
     let mut range_header: Option<String> = None;
+    let mut if_none_match_header: Option<String> = None;
     for _ in 0..128 {
         let mut line = String::new();
         match reader.read_line(&mut line) {
@@ -408,6 +705,8 @@ fn handle_http_connection(mut stream: TcpStream, expected_token: &str) {
                 if let Some((name, value)) = trimmed.split_once(':') {
                     if name.trim().eq_ignore_ascii_case("range") {
                         range_header = Some(value.trim().to_string());
+                    } else if name.trim().eq_ignore_ascii_case("if-none-match") {
+                        if_none_match_header = Some(value.trim().to_string());
                     }
                 }
             }
@@ -429,7 +728,7 @@ fn handle_http_connection(mut stream: TcpStream, expected_token: &str) {
         None => (target, ""),
     };
 
-    if route != "/media" {
+    if route != "/media" && route != "/cover" {
         write_status_response(&mut stream, "404 Not Found", &[], b"Not Found");
         return;
     }
@@ -453,6 +752,16 @@ fn handle_http_connection(mut stream: TcpStream, expected_token: &str) {
 
     if raw_path.trim().is_empty() {
         write_status_response(&mut stream, "400 Bad Request", &[], b"Missing path");
+        return;
+    }
+
+    if route == "/cover" {
+        handle_cover_request(
+            &mut stream,
+            raw_path,
+            method == "HEAD",
+            if_none_match_header.as_deref(),
+        );
         return;
     }
 
@@ -568,6 +877,7 @@ fn handle_http_connection(mut stream: TcpStream, expected_token: &str) {
         .spawn(move || {
             let _guard = StallTrackerGuard {
                 state: worker_state,
+                counter: &HUNG_STREAM_THREADS,
             };
             while remaining > 0 {
                 let to_read = (remaining as usize).min(STREAM_CHUNK_SIZE);
@@ -603,7 +913,7 @@ fn handle_http_connection(mut stream: TcpStream, expected_token: &str) {
             Ok(Err(())) => break,
             Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {
-                claim_stall_if_timed_out(&state);
+                claim_stall_if_timed_out(&state, &HUNG_STREAM_THREADS);
                 break;
             }
         }
@@ -644,5 +954,43 @@ mod tests {
         assert_eq!(parse_byte_range("bytes=1000-", 1000), Some(Err(())));
         assert_eq!(parse_byte_range("bytes=500-200", 1000), Some(Err(())));
         assert_eq!(parse_byte_range("bytes=0-", 0), Some(Err(())));
+    }
+
+    #[test]
+    fn cover_art_cache_supports_lru_negative_caching_and_byte_budget() {
+        let mut cache = CoverArtCache::new(2, 10);
+        let k1 = CoverCacheKey {
+            path: "a.mp3".to_string(),
+            size: 100,
+            modified_ms: 1,
+        };
+        let k2 = CoverCacheKey {
+            path: "b.mp3".to_string(),
+            size: 200,
+            modified_ms: 2,
+        };
+        let k3 = CoverCacheKey {
+            path: "c.mp3".to_string(),
+            size: 300,
+            modified_ms: 3,
+        };
+        let make_cover = |n: usize| {
+            Some(Arc::new(CachedCover {
+                mime_type: "image/jpeg".to_string(),
+                data: vec![1u8; n],
+                etag: "\"e\"".to_string(),
+            }))
+        };
+
+        cache.insert(k1.clone(), make_cover(6));
+        cache.insert(k2.clone(), None);
+        assert!(matches!(cache.get(&k2), Some(None)));
+        // Accessing k1 refreshes it; inserting k3 (6 bytes) exceeds 10-byte budget & entry limit
+        assert!(matches!(cache.get(&k1), Some(Some(_))));
+        cache.insert(k3.clone(), make_cover(6));
+        assert!(cache.get(&k2).is_none());
+        assert!(cache.get(&k1).is_none());
+        assert!(matches!(cache.get(&k3), Some(Some(_))));
+        assert_eq!(cache.total_bytes, 6);
     }
 }

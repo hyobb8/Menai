@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       notes:
-        description: 'Release notes summary'
+        description: 'Release notes override (blank = read RELEASE_NOTES.md)'
         required: false
-        default: 'Windows x64 빌드 업데이트'
+        default: ''
       version:
         description: 'Optional YYYYMMDD-N version override (blank = auto)'
         required: false
@@ -97,33 +97,19 @@ jobs:
       - name: Build Windows artifacts & update release manifest
         shell: pwsh
         env:
-          MENAI_RELEASE_NOTES: ${{ github.event.inputs.notes || 'Windows x64 빌드 업데이트' }}
+          MENAI_RELEASE_NOTES: ${{ github.event.inputs.notes }}
         run: |
           node scripts/build-menai.mjs --stage=all "--version=${{ steps.resolve_version.outputs.version }}" "--github-repo=${{ github.repository }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Generate GitHub Release notes with SHA-256 checksums
+      - name: Generate GitHub Release notes
         id: release_notes
         shell: pwsh
         run: |
-          $ver = "${{ steps.resolve_version.outputs.version }}"
           $manifest = Get-Content 'src/data/releaseManifest.json' -Raw | ConvertFrom-Json
-          $lines = @(
-            "## Menai Desktop $ver (Windows x64)",
-            "",
-            "$($manifest.notes)",
-            "",
-            "### 배포 파일 및 SHA-256 체크섬",
-            "| 파일 | 크기 | SHA-256 |",
-            "|---|---|---|"
-          )
-          foreach ($a in $manifest.artifacts) {
-            $mb = [Math]::Round($a.sizeBytes / 1MB, 2)
-            $lines += "| ``$($a.fileName)`` | $mb MB | ``$($a.sha256)`` |"
-          }
-          $lines += ""
-          $lines += "- Windows SmartScreen 경고가 뜨면 **추가 정보 → 실행**을 선택하세요."
-          Set-Content -Path 'release_notes.md' -Value ($lines -join "`n") -Encoding UTF8
+          $notesText = if ($manifest.notes) { "$($manifest.notes)".Trim() } else { 'Windows x64 빌드 업데이트' }
+          $notesPath = Join-Path $env:RUNNER_TEMP 'menai-release-notes.md'
+          Set-Content -Path $notesPath -Value $notesText -Encoding UTF8
 
       - name: Publish to GitHub Releases
         shell: pwsh
@@ -132,6 +118,7 @@ jobs:
         run: |
           $ver = "${{ steps.resolve_version.outputs.version }}"
           $tag = "v$ver"
+          $notesPath = Join-Path $env:RUNNER_TEMP 'menai-release-notes.md'
           $files = @(
             "public/downloads/Menai_${ver}_setup.exe",
             "public/downloads/Menai_${ver}_portable.zip",
@@ -140,13 +127,13 @@ jobs:
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit $tag --title "Menai $ver" --notes-file release_notes.md
+            gh release edit $tag --title "Menai $ver" --notes-file $notesPath
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             gh release upload $tag @files --clobber
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             $global:LASTEXITCODE = 0
-            gh release create $tag @files --target "${{ github.sha }}" --title "Menai $ver" --notes-file release_notes.md
+            gh release create $tag @files --target "${{ github.sha }}" --title "Menai $ver" --notes-file $notesPath
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 

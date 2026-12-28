@@ -1,6 +1,7 @@
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { exists, rename, remove } from '@tauri-apps/plugin-fs';
 import { basename, dirname, join } from '@tauri-apps/api/path';
+import { buildCoverArtStreamUrl } from './metadataLoader';
 
 export interface TauriMediaFile {
   path: string;
@@ -88,6 +89,14 @@ const getMediaStreamBaseUrl = async (): Promise<string> => {
     });
   }
   return cachedMediaStreamBasePromise;
+};
+
+export const getCoverArtStreamUrl = async (
+  filePath: string,
+  cacheKey?: string
+): Promise<string> => {
+  const base = await getMediaStreamBaseUrl();
+  return buildCoverArtStreamUrl(base, filePath, cacheKey);
 };
 
 const toTauriMediaFile = async (entry: ScannedMediaEntry): Promise<TauriMediaFile> => {
@@ -380,8 +389,16 @@ export const setDisplaySleepPrevented = async (display: boolean, system: boolean
   }
 };
 
-export const readMediaMetadata = async (path: string, mediaType: TauriMediaFile['type']): Promise<RustMediaMetadata> => {
-  return await invoke<RustMediaMetadata>('read_media_metadata', { path, mediaType });
+export const readMediaMetadata = async (
+  path: string,
+  mediaType: TauriMediaFile['type'],
+  options?: { includeCover?: boolean }
+): Promise<RustMediaMetadata> => {
+  return await invoke<RustMediaMetadata>('read_media_metadata', {
+    path,
+    mediaType,
+    includeCover: options?.includeCover ?? false,
+  });
 };
 
 export const getCliArgs = async (): Promise<string[]> => {

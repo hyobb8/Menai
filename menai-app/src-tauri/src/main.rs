@@ -2,8 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use base64::Engine;
+use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::tag::{Accessor, ItemKey};
+use lofty::picture::{Picture, PictureType};
+use lofty::probe::Probe;
+use lofty::tag::{Accessor, ItemKey, Tag};
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -19,12 +22,15 @@ mod explorer_sort;
 mod image_transform;
 mod media_server;
 
-const MAX_COVER_ART_BYTES: usize = 20 * 1024 * 1024;
+pub(crate) const MAX_COVER_ART_BYTES: usize = 20 * 1024 * 1024;
 const MAX_STALLED_IO_THREADS: usize = 8;
+const MAX_STALLED_METADATA_THREADS: usize = 2;
 static ACTIVE_STALLED_IO_THREADS: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_STALLED_METADATA_THREADS: AtomicUsize = AtomicUsize::new(0);
 
 struct IoStallGuard {
     state: Arc<AtomicU8>,
+    counter: &'static AtomicUsize,
 }
 
 impl Drop for IoStallGuard {
@@ -34,17 +40,23 @@ impl Drop for IoStallGuard {
             .compare_exchange(0, 1, AtomicOrdering::AcqRel, AtomicOrdering::Acquire)
             .is_err()
         {
-            ACTIVE_STALLED_IO_THREADS.fetch_sub(1, AtomicOrdering::AcqRel);
+            self.counter.fetch_sub(1, AtomicOrdering::AcqRel);
         }
     }
 }
 
-async fn run_blocking_io_timeout<T, F>(timeout_ms: u64, f: F) -> Result<T, String>
+async fn run_blocking_with_stall_limit<T, F>(
+    timeout_ms: u64,
+    counter: &'static AtomicUsize,
+    max_stalled: usize,
+    thread_name: &'static str,
+    f: F,
+) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
-    if ACTIVE_STALLED_IO_THREADS.load(AtomicOrdering::Acquire) >= MAX_STALLED_IO_THREADS {
+    if counter.load(AtomicOrdering::Acquire) >= max_stalled {
         return Err("파일 응답이 지연되어 요청을 중단했습니다.".to_string());
     }
 
@@ -53,10 +65,11 @@ where
         let worker_state = Arc::clone(&state);
         let (tx, rx) = std::sync::mpsc::channel::<Result<T, String>>();
         let spawned = std::thread::Builder::new()
-            .name("menai-fs-io".to_string())
+            .name(thread_name.to_string())
             .spawn(move || {
                 let _guard = IoStallGuard {
                     state: worker_state,
+                    counter,
                 };
                 let result = f();
                 let _ = tx.send(result);
@@ -73,7 +86,7 @@ where
                     .compare_exchange(0, 2, AtomicOrdering::AcqRel, AtomicOrdering::Acquire)
                     .is_ok()
                 {
-                    ACTIVE_STALLED_IO_THREADS.fetch_add(1, AtomicOrdering::AcqRel);
+                    counter.fetch_add(1, AtomicOrdering::AcqRel);
                 }
                 if let Ok(res) = rx.try_recv() {
                     return res;
@@ -87,6 +100,36 @@ where
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+async fn run_blocking_io_timeout<T, F>(timeout_ms: u64, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    run_blocking_with_stall_limit(
+        timeout_ms,
+        &ACTIVE_STALLED_IO_THREADS,
+        MAX_STALLED_IO_THREADS,
+        "menai-fs-io",
+        f,
+    )
+    .await
+}
+
+async fn run_blocking_metadata_timeout<T, F>(timeout_ms: u64, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    run_blocking_with_stall_limit(
+        timeout_ms,
+        &ACTIVE_STALLED_METADATA_THREADS,
+        MAX_STALLED_METADATA_THREADS,
+        "menai-meta-io",
+        f,
+    )
+    .await
 }
 
 #[derive(Serialize)]
@@ -302,7 +345,7 @@ pub(crate) fn classify_media(file_name: &str) -> Option<(&'static str, &'static 
     }
 }
 
-fn extract_timestamp_ms(metadata: &std::fs::Metadata) -> u64 {
+pub(crate) fn extract_timestamp_ms(metadata: &std::fs::Metadata) -> u64 {
     metadata
         .modified()
         .ok()
@@ -997,11 +1040,60 @@ fn set_display_sleep_prevented(display: bool, system: bool) {
     }
 }
 
+fn is_valid_cover_picture(picture: &Picture) -> bool {
+    let len = picture.data().len();
+    len > 0 && len <= MAX_COVER_ART_BYTES
+}
+
+fn select_preferred_picture(tag: &Tag) -> Option<&Picture> {
+    let pictures = tag.pictures();
+    pictures
+        .iter()
+        .find(|p| p.pic_type() == PictureType::CoverFront && is_valid_cover_picture(p))
+        .or_else(|| {
+            pictures
+                .iter()
+                .find(|p| p.pic_type() == PictureType::CoverBack && is_valid_cover_picture(p))
+        })
+        .or_else(|| pictures.iter().find(|p| is_valid_cover_picture(p)))
+}
+
+pub(crate) fn extract_audio_cover_art(path: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+    let parse_options = ParseOptions::new()
+        .read_properties(false)
+        .read_cover_art(true);
+    let tagged_file = Probe::open(path)
+        .map_err(|e| e.to_string())?
+        .options(parse_options)
+        .guess_file_type()
+        .map_err(|e| e.to_string())?
+        .read()
+        .map_err(|e| e.to_string())?;
+
+    let primary = tagged_file.primary_tag().or_else(|| tagged_file.first_tag());
+    let picture = primary
+        .and_then(select_preferred_picture)
+        .or_else(|| tagged_file.tags().iter().find_map(select_preferred_picture));
+
+    Ok(picture.map(|pic| {
+        let mime_type = pic
+            .mime_type()
+            .map(|mime_type| mime_type.to_string())
+            .unwrap_or_else(|| "image/jpeg".to_string());
+        (mime_type, pic.data().to_vec())
+    }))
+}
+
 #[tauri::command]
-async fn read_media_metadata(path: String, media_type: String) -> Result<MediaMetadata, String> {
+async fn read_media_metadata(
+    path: String,
+    media_type: String,
+    include_cover: Option<bool>,
+) -> Result<MediaMetadata, String> {
+    let should_include_cover = include_cover.unwrap_or(false);
     let timeout_ms = if is_remote_or_webdav_path(&path) { 5500 } else { 6000 };
-    run_blocking_io_timeout(timeout_ms, move || match media_type.as_str() {
-        "audio" => read_audio_metadata(&path),
+    run_blocking_metadata_timeout(timeout_ms, move || match media_type.as_str() {
+        "audio" => read_audio_metadata(&path, should_include_cover),
         "image" => read_image_metadata(&path),
         "video" => Ok(MediaMetadata {
             audio: None,
@@ -1013,8 +1105,17 @@ async fn read_media_metadata(path: String, media_type: String) -> Result<MediaMe
     .await
 }
 
-fn read_audio_metadata(path: &str) -> Result<MediaMetadata, String> {
-    let tagged_file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+fn read_audio_metadata(path: &str, include_cover: bool) -> Result<MediaMetadata, String> {
+    let parse_options = ParseOptions::new()
+        .read_properties(true)
+        .read_cover_art(include_cover);
+    let tagged_file = Probe::open(path)
+        .map_err(|e| e.to_string())?
+        .options(parse_options)
+        .guess_file_type()
+        .map_err(|e| e.to_string())?
+        .read()
+        .map_err(|e| e.to_string())?;
     let tag = tagged_file.primary_tag().or_else(|| tagged_file.first_tag());
     let properties = tagged_file.properties();
 
@@ -1041,21 +1142,20 @@ fn read_audio_metadata(path: &str) -> Result<MediaMetadata, String> {
         .map(|s| s.to_string())
         .filter(|s| !s.trim().is_empty());
 
-    let cover_art_data_url = tag
-        .and_then(|tag| tag.pictures().first())
-        .and_then(|picture| {
-            let data = picture.data();
-            if data.is_empty() || data.len() > MAX_COVER_ART_BYTES {
-                return None;
-            }
-
-            let mime_type = picture
-                .mime_type()
-                .map(|mime_type| mime_type.to_string())
-                .unwrap_or_else(|| "image/jpeg".to_string());
-            let encoded = base64::engine::general_purpose::STANDARD.encode(data);
-            Some(format!("data:{};base64,{}", mime_type, encoded))
-        });
+    let cover_art_data_url = if include_cover {
+        tag.and_then(select_preferred_picture)
+            .or_else(|| tagged_file.tags().iter().find_map(select_preferred_picture))
+            .map(|picture| {
+                let mime_type = picture
+                    .mime_type()
+                    .map(|mime_type| mime_type.to_string())
+                    .unwrap_or_else(|| "image/jpeg".to_string());
+                let encoded = base64::engine::general_purpose::STANDARD.encode(picture.data());
+                format!("data:{};base64,{}", mime_type, encoded)
+            })
+    } else {
+        None
+    };
 
     Ok(MediaMetadata {
         audio: Some(AudioMetadata {
@@ -1068,13 +1168,12 @@ fn read_audio_metadata(path: &str) -> Result<MediaMetadata, String> {
     })
 }
 
-fn read_png_text_fields(path: &str, fields: &mut BTreeMap<String, String>) {
+fn read_png_text_fields_from_reader<R: Read + Seek>(
+    reader: &mut R,
+    fields: &mut BTreeMap<String, String>,
+) {
     const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
     const MAX_TEXT_CHUNK_BYTES: usize = 2 * 1024 * 1024;
-    let Ok(file) = File::open(path) else {
-        return;
-    };
-    let mut reader = BufReader::new(file);
     let mut sig = [0u8; 8];
     if reader.read_exact(&mut sig).is_err() || &sig != PNG_SIG {
         return;
@@ -1142,12 +1241,13 @@ fn read_image_metadata(path: &str) -> Result<MediaMetadata, String> {
         .unwrap_or("")
         .to_ascii_lowercase();
 
-    if ext == "png" {
-        read_png_text_fields(path, &mut fields);
-    }
-
     if let Ok(file) = File::open(path) {
         let mut reader = BufReader::new(file);
+        if ext == "png" {
+            read_png_text_fields_from_reader(&mut reader, &mut fields);
+            let _ = reader.seek(SeekFrom::Start(0));
+        }
+
         if let Ok(exif) = exif::Reader::new().read_from_container(&mut reader) {
             for field in exif.fields() {
                 fields.insert(
