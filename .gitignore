@@ -6,3 +6,25 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# AI Studio internal / agent files
+.aistudio/
+.playwright-cli/
+metadata.json
+AGENTS.md
+public/assets/aistudio/
+
+# Local archives & release binaries (published via GitHub Releases)
+reference/
+public/downloads/
+
+# Desktop app build artifacts & caches
+menai-app/node_modules/
+menai-app/dist/
+menai-app/src-tauri/target/
+menai-app/src-tauri/gen/
+
+# OS / editor temp files
+Thumbs.db
+*.tmp
+*.swp

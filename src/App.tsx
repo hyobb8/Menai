@@ -1,21 +1,21 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import releaseManifestData from './data/releaseManifest.json';
-import { Navbar } from './components/Navbar';
-import { ArtifactSelector } from './components/ArtifactSelector';
-import { VersionHistorySection } from './components/VersionHistorySection';
-import { FormatsAndShortcuts } from './components/FormatsAndShortcuts';
+import { ExternalLink, Play } from 'lucide-react';
 import {
   fetchGitHubReleaseHistory,
   GITHUB_RELEASES_PAGE_URL,
-  mergeReleaseHistories,
+  GITHUB_REPO_URL,
 } from './utils/githubReleases';
-import { getReleaseHistory, type ReleaseHistoryEntry, type ReleaseManifest } from './utils/releaseUtils';
+import {
+  formatBuildDate,
+  formatBytes,
+  getArtifactKindLabel,
+  orderArtifactsSetupFirst,
+  type ReleaseHistoryEntry,
+} from './utils/releaseUtils';
 
 const WebPreviewShell = lazy(() =>
   import('./preview/WebPreviewShell').then((mod) => ({ default: mod.WebPreviewShell }))
 );
-
-const releaseManifest = releaseManifestData as ReleaseManifest;
 
 function isPreviewUrlActive(): boolean {
   if (typeof window === 'undefined') return false;
@@ -24,8 +24,8 @@ function isPreviewUrlActive(): boolean {
 }
 
 export default function App() {
-  const localHistory = getReleaseHistory(releaseManifest);
-  const [releaseHistory, setReleaseHistory] = useState<ReleaseHistoryEntry[]>(localHistory);
+  const [latestRelease, setLatestRelease] = useState<ReleaseHistoryEntry | null>(null);
+  const [releaseState, setReleaseState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [showPreview, setShowPreview] = useState<boolean>(() => isPreviewUrlActive());
 
   useEffect(() => {
@@ -42,9 +42,13 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchGitHubReleaseHistory(controller.signal).then((githubReleases) => {
-      if (githubReleases.length > 0) {
-        setReleaseHistory(mergeReleaseHistories(githubReleases, localHistory));
+    void fetchGitHubReleaseHistory(controller.signal).then((releases) => {
+      if (controller.signal.aborted) return;
+      if (releases.length > 0) {
+        setLatestRelease(releases[0]);
+        setReleaseState('ready');
+      } else {
+        setReleaseState('unavailable');
       }
     });
     return () => controller.abort();
@@ -84,77 +88,110 @@ export default function App() {
     );
   }
 
-  const latestRelease = releaseHistory[0];
-  const activeVersion = latestRelease?.version ?? releaseManifest.version;
-  const activeBuiltAt = latestRelease?.builtAt ?? releaseManifest.builtAt;
-  const activeArtifacts = latestRelease?.artifacts ?? releaseManifest.artifacts;
+  const orderedArtifacts = latestRelease ? orderArtifactsSetupFirst(latestRelease.artifacts) : [];
 
   return (
-    <div id="top" className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
-      <Navbar onOpenPreview={openPreview} />
-
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 py-10 md:py-14 space-y-12">
-        <section className="space-y-4">
-          <div className="flex items-center gap-3">
-            <img
-              src="/menai-icon-new.png"
-              alt="Menai 애플리케이션 아이콘"
-              className="h-12 w-12 shrink-0 object-contain"
-              referrerPolicy="no-referrer"
-            />
-            <div className="text-sm text-zinc-400">
-              <span>Menai Desktop</span>
-              <span aria-hidden="true"> · </span>
-              <span className="font-mono text-zinc-300">빌드 {activeVersion}</span>
-              <span aria-hidden="true"> · </span>
-              <span>Windows x64</span>
-            </div>
-          </div>
-
-          <h1 className="text-[clamp(2rem,3.5vw,3rem)] font-bold tracking-tight text-white leading-[1.15] text-balance">
-            Menai Desktop 다운로드
-          </h1>
-
-          <p className="text-sm sm:text-base leading-relaxed text-zinc-400 max-w-2xl">
-            이미지·동영상·오디오 통합 데스크톱 뷰어입니다. 연결 프로그램 등록과 탐색기 썸네일 배지 억제까지 한 번에 적용되는{' '}
-            <code className="text-zinc-200 font-mono text-sm">Setup (.exe)</code> 설치를 권장하며, 새 빌드는{' '}
-            <a
-              href={GITHUB_RELEASES_PAGE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-blue-400 hover:text-blue-300 underline-offset-2 hover:underline"
-            >
-              GitHub Releases
-            </a>
-            를 통해 배포됩니다.
-          </p>
-        </section>
-
-        <ArtifactSelector
-          artifacts={activeArtifacts}
-          version={activeVersion}
-          targetTriple={releaseManifest.targetTriple}
-          builtAt={activeBuiltAt}
-        />
-
-        <VersionHistorySection
-          releases={releaseHistory}
-          targetTriple={releaseManifest.targetTriple}
-        />
-
-        <FormatsAndShortcuts />
-      </main>
-
-      <footer className="border-t border-zinc-800/80 py-6">
-        <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 sm:px-6 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center px-4 py-12">
+      <main className="w-full max-w-xl space-y-6">
+        <div className="flex items-center gap-4">
+          <img
+            src="/menai-icon-new.png"
+            alt="Menai 아이콘"
+            className="h-12 w-12 shrink-0 object-contain"
+          />
           <div>
-            Menai Desktop · 빌드 {activeVersion} · {releaseManifest.identifier}
-          </div>
-          <div>
-            Windows SmartScreen 경고가 뜨면 &ldquo;추가 정보 → 실행&rdquo;으로 실행하세요.
+            <h1 className="text-2xl font-semibold tracking-tight text-white">Menai</h1>
+            <p className="text-sm text-zinc-400">내부 개발용 웹 미리보기 · Windows x64</p>
           </div>
         </div>
-      </footer>
+
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={openPreview}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-500 transition-colors cursor-pointer"
+          >
+            <Play className="h-4 w-4" aria-hidden="true" />
+            <span>웹 미리보기 열기</span>
+          </button>
+
+          <a
+            href={GITHUB_RELEASES_PAGE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800 transition-colors"
+          >
+            <span>GitHub Releases</span>
+            <ExternalLink className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+          </a>
+
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800 transition-colors"
+          >
+            <span>저장소</span>
+            <ExternalLink className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+          </a>
+        </div>
+
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+            <span className="font-medium text-zinc-300">최신 GitHub 릴리즈</span>
+            {latestRelease && (
+              <span className="font-mono tabular-nums">
+                {latestRelease.version} · {formatBuildDate(latestRelease.builtAt)}
+              </span>
+            )}
+          </div>
+
+          {releaseState === 'loading' && (
+            <p className="text-sm text-zinc-500">GitHub Releases 확인 중...</p>
+          )}
+
+          {releaseState === 'unavailable' && (
+            <p className="text-sm text-zinc-400">
+              최신 릴리즈 정보를 불러오지 못했습니다. 위{' '}
+              <a
+                href={GITHUB_RELEASES_PAGE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-400 hover:text-blue-300 underline underline-offset-2"
+              >
+                GitHub Releases
+              </a>
+              에서 확인하세요.
+            </p>
+          )}
+
+          {releaseState === 'ready' && latestRelease && (
+            <div className="space-y-3">
+              {latestRelease.notes && (
+                <p className="text-xs leading-relaxed text-zinc-400 whitespace-pre-line">
+                  {latestRelease.notes}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {orderedArtifacts.map((artifact) => (
+                  <a
+                    key={artifact.id}
+                    href={artifact.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 transition-colors"
+                  >
+                    <span>{getArtifactKindLabel(artifact.kind)}</span>
+                    <span className="font-mono text-zinc-500 tabular-nums">
+                      {formatBytes(artifact.sizeBytes)}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
     </div>
   );
 }

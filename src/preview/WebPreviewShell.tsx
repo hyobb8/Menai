@@ -51,7 +51,7 @@ export function WebPreviewShell({ onExit }: WebPreviewShellProps) {
               className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-700 transition-colors cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>다운로드 페이지</span>
+              <span>돌아가기</span>
             </button>
             <div className="flex items-center gap-2 text-xs text-neutral-400 truncate">
               <span className="font-semibold text-blue-400 whitespace-nowrap">웹 미리보기</span>
